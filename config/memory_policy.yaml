@@ -1,0 +1,4 @@
+# The model may save only these personal preferences.
+auto_save_own: [language, answer_style, report_format, work_focus, working_hours]
+never_save: [passwords, one_time_codes, national_ids, bank_card_numbers]
+unclear: do_not_save

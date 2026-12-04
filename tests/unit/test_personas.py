@@ -1,0 +1,2 @@
+"""Role files are valid.
+"""

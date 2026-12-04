@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "integrity-agentic-media-buyer"
+version = "0.1.0"
+description = "AI agent for media buying teams"
+requires-python = ">=3.11"
+dependencies = [
+    "aiogram>=3.34.0",
+    "alembic>=1.20.1",
+    "apscheduler>=3.11.3",
+    "asyncpg>=0.32.0",
+    "httpx>=0.29.0",
+    "pydantic-ai>=2.78.0",
+    "pydantic-settings>=2.16.4",
+    "python-docx>=1.2.0",
+    "pyyaml>=6.0.4",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "trafilatura>=2.4.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+

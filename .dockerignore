@@ -1,0 +1,10 @@
+.env
+.env.*
+.git
+.venv
+storage/
+secrets/
+data/
+tests/
+
+helpers-files/

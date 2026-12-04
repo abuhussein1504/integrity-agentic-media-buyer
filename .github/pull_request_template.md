@@ -1,0 +1,6 @@
+- What changed and why
+- Tests added or run
+- Security effect (permissions, data, sending)
+- Database change? (needs lead review)
+- Docs and diagrams updated
+- No secrets or real data

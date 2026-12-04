@@ -1,0 +1,24 @@
+# What this role may use. Proposed. Code enforces it.
+role_key: campaign_manager
+allowed_tools:
+  - load_skill
+  - find_customer
+  - get_customer
+  - search_web
+  - read_webpage
+  - save_finding
+  - build_report
+  - create_schedule
+  - list_schedules
+  - stop_schedule
+  - remember_preference
+allowed_skills:
+  - client-brief
+  - market-research
+  - daily-report
+memory_categories:
+  - language
+  - answer_style
+  - report_format
+  - work_focus
+  - working_hours
