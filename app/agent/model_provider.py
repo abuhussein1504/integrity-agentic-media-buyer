@@ -1,4 +1,12 @@
-"""One place that talks to the AI model (Gemini or Claude).
+from pydantic_ai.models.groq import GroqModel
+from pydantic_ai.providers.groq import GroqProvider
 
-Choose the provider from settings, set timeouts, limited retries, record tokens and cost in usage_log, and provide a model for tests so tests cost nothing.
-"""
+from app.config import get_settings
+
+
+def build_model() -> GroqModel:
+    settings = get_settings()
+    return GroqModel(
+        settings.model_name,
+        provider=GroqProvider(api_key=settings.model_api_key.get_secret_value()),
+    )
