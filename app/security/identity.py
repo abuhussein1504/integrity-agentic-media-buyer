@@ -1,2 +1,10 @@
-"""Telegram ID to active user. Unknown users are rejected. One-time invites with expiry.
-"""
+import uuid
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class CurrentUser:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    full_name: str
+    role: str

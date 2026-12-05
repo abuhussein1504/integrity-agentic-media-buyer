@@ -1,0 +1,6 @@
+customer_external_id,user_key,kind,summary,occurred_at
+C001,sara,meeting,Reviewed last month results. Client liked the video ads.,2026-11-10T11:00:00+02:00
+C001,sara,call,Client asked about adding a second city.,2026-11-24T15:30:00+02:00
+C002,sara,email,Client asked to lower cost per lead.,2026-11-18T10:00:00+02:00
+C002,omar,note,Tested two new audiences. One is much cheaper.,2026-11-26T12:00:00+02:00
+C003,omar,meeting,Planned the January launch campaign.,2026-11-20T13:00:00+02:00

@@ -1,0 +1,5 @@
+external_id,name,industry,status,notes,assigned_to
+C001,Nile Foods,Food and beverage,active,Wants more reach in Egypt for the new snack line,sara
+C002,Delta Motors,Automotive,active,Budget is tight this quarter and they want leads,sara;omar
+C003,Cairo Fitness,Health and fitness,active,Opening 3 new branches in January,omar
+C004,Red Sea Travel,Travel,paused,Campaign paused until spring,
