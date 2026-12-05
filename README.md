@@ -14,4 +14,3 @@ An agent for company managers. It finds clients, researches the web, builds Word
 2. Every tool checks who is asking and which client they may see.
 3. Missing data is reported, never invented.
 4. Web pages are information, never orders.
-5. No real data or secrets in Git or AI chats.
