@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,3 +11,5 @@ class AgentDeps:
     session: AsyncSession
     user: CurrentUser
     role: RoleConfig
+    memories: dict[str, str] = field(default_factory=dict)
+    

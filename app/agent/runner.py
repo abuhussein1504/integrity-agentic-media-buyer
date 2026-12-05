@@ -1,0 +1,71 @@
+import logging
+from datetime import UTC, datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent.core import build_agent
+from app.agent.deps import AgentDeps
+from app.agent.personas import load_role
+from app.config import get_settings
+from app.db.repositories import chat, memory
+from app.db.repositories.audit import log_action, log_usage
+from app.limits import get_limits
+from app.memory.preferences import extract_preferences
+from app.security.identity import CurrentUser
+from app.security.rate_limit import message_limiter
+
+logger = logging.getLogger(__name__)
+
+TOO_FAST = "You are sending messages too fast. Please wait a minute and try again."
+TOO_LONG = "That message is too long. Please send a shorter one."
+FAILED = "Sorry, something went wrong on my side. Please try again in a moment."
+
+
+async def handle_message(session: AsyncSession, user: CurrentUser, text: str) -> str:
+    limits = get_limits()
+    if not message_limiter.allow(str(user.id)):
+        return TOO_FAST
+    if len(text) > limits.max_message_chars:
+        return TOO_LONG
+
+    try:
+        started = datetime.now(UTC)
+        role = load_role(user.role)
+        model_name = get_settings().model_name
+
+        conversation = await chat.get_or_create_conversation(
+            session, user, limits.conversation_idle_hours
+        )
+        history = await chat.load_history(session, conversation.id, limits.history_messages)
+        memories = await memory.get_memories(session, user.id)
+
+        # 1. Save any lasting preference the user states in this message.
+        updates, pref_in, pref_out = await extract_preferences(
+            text, role.memory_categories, memories
+        )
+        for update in updates:
+            await memory.set_memory(session, user.id, update.category, update.value)
+            memories[update.category] = update.value
+            await log_action(
+                session, user, "memory.saved", details={"category": update.category}
+            )
+        if pref_in or pref_out:
+            await log_usage(session, user, model_name, pref_in, pref_out)
+
+        # 2. Answer the message.
+        deps = AgentDeps(session=session, user=user, role=role, memories=memories)
+        result = await build_agent(user.role).run(text, deps=deps, message_history=history)
+        answer = result.output
+
+        await chat.add_message(session, conversation, "user", text, started)
+        await chat.add_message(session, conversation, "assistant", answer, datetime.now(UTC))
+        usage = result.usage
+        await log_usage(
+            session, user, model_name, usage.input_tokens or 0, usage.output_tokens or 0
+        )
+        await session.commit()
+        return answer
+    except Exception:
+        await session.rollback()
+        logger.exception("handle_message failed for user %s", user.id)
+        return FAILED

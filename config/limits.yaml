@@ -1,7 +1,5 @@
-# Proposed limits. Tune after testing.
-model_requests_per_job: 8
-messages_per_user_per_hour: 60
-daily_cost_limit: to_be_decided
-web_page_max_mb: 5
-web_timeout_seconds: 20
-minimum_schedule_interval_hours: 24
+messages_per_minute: 10
+max_message_chars: 4000
+history_messages: 10
+conversation_idle_hours: 12
+memory_value_max_chars: 200
