@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, delete
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,3 +23,8 @@ async def set_memory(
         set_={"value": stmt.excluded.value, "updated_at": func.now()},
     )
     await session.execute(stmt)
+
+
+async def clear_memories(session: AsyncSession, user_id: uuid.UUID) -> None:
+    await session.execute(delete(UserMemory).where(UserMemory.user_id == user_id))
+
