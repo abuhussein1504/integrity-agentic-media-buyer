@@ -20,15 +20,13 @@ def _escape_like(text: str) -> str:
 
 
 def _allowed_customers(user: CurrentUser):
-    """Base query: only clients this user may see, inside their own company."""
-    return (
-        select(Customer)
-        .join(CustomerAccess, CustomerAccess.customer_id == Customer.id)
-        .where(
-            CustomerAccess.user_id == user.id,
-            Customer.tenant_id == user.tenant_id,
+    """Base query: clients this user may see, always inside their own company."""
+    stmt = select(Customer).where(Customer.tenant_id == user.tenant_id)
+    if not user.all_customers:
+        stmt = stmt.join(CustomerAccess, CustomerAccess.customer_id == Customer.id).where(
+            CustomerAccess.user_id == user.id
         )
-    )
+    return stmt
 
 
 async def find_customers(

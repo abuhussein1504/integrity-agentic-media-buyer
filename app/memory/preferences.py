@@ -22,16 +22,14 @@ CATEGORY_HELP = {
     "working_hours": "when the user works or wants scheduled reports",
 }
 
-TRIGGERS = (
-    "always", "never", "from now on", "prefer", "remember", "use only", "only use",
-    "i like", "i want", "keep your", "keep answers", "keep it", "talk", "speak",
-    "answer in", "reply in", "respond in", "working hours", "i work", "my focus",
-)
-
 INSTRUCTIONS = """You read ONE message from a user of a work assistant.
-Find lasting personal preferences the user states about how the assistant should work
-with them. Save only what the user clearly says in this message and wants to keep
-(not one-time requests, not questions, not about clients, never secrets).
+Decide if the user is telling the assistant how it should work with them in the future.
+A direct instruction about how the assistant should talk or behave with the user (tone,
+language, length, formatting) counts, unless the user says it is only for now, this
+time, or this answer.
+Most messages contain nothing to save: questions, requests for information or work,
+and anything about clients. For those reply [].
+Never save secrets.
 Use only the allowed category names. Write each value as a short English instruction
 using only the user's own ideas. One message can hold several preferences: one item each.
 If a new preference adds to a saved one in the same category, return the combined value.
@@ -55,13 +53,7 @@ def _extractor() -> Agent[None, str]:
     )
 
 
-def looks_like_preference(text: str) -> bool:
-    lowered = text.lower()
-    return any(trigger in lowered for trigger in TRIGGERS)
-
-
 def _parse(raw: str) -> list[PreferenceUpdate]:
-    """Accept a JSON list, or an object with an 'updates' list, even inside code fences."""
     match = re.search(r"[\[{].*[\]}]", raw, re.S)
     if not match:
         return []
@@ -87,9 +79,6 @@ async def extract_preferences(
     text: str, allowed: list[str], current: dict[str, str]
 ) -> tuple[list[PreferenceUpdate], int, int]:
     """Return (clean updates, input tokens, output tokens). Never raises."""
-    if not looks_like_preference(text):
-        return [], 0, 0
-
     categories = "\n".join(f"- {c}: {CATEGORY_HELP.get(c, c)}" for c in allowed)
     saved = "\n".join(f"- {k}: {v}" for k, v in current.items()) or "- (none)"
     prompt = (

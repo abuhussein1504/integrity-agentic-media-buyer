@@ -1,6 +1,7 @@
 import logging
 from datetime import UTC, datetime
 
+from pydantic_ai import Agent
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.core import build_agent
@@ -19,6 +20,26 @@ logger = logging.getLogger(__name__)
 TOO_FAST = "You are sending messages too fast. Please wait a minute and try again."
 TOO_LONG = "That message is too long. Please send a shorter one."
 FAILED = "Sorry, something went wrong on my side. Please try again in a moment."
+MAX_ATTEMPTS = 2
+
+
+def looks_like_tool_call(text: str) -> bool:
+    stripped = text.strip()
+    return stripped.startswith("{") and '"name"' in stripped and '"arguments"' in stripped
+
+
+async def _run_agent(agent: Agent[AgentDeps, str], text: str, deps: AgentDeps, history: list):
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            result = await agent.run(text, deps=deps, message_history=history)
+        except Exception:
+            logger.warning("agent run failed (attempt %s)", attempt, exc_info=True)
+            continue
+        if looks_like_tool_call(result.output):
+            logger.warning("model wrote a tool call as text (attempt %s)", attempt)
+            continue
+        return result
+    return None
 
 
 async def handle_message(session: AsyncSession, user: CurrentUser, text: str) -> str:
@@ -54,7 +75,10 @@ async def handle_message(session: AsyncSession, user: CurrentUser, text: str) ->
 
         # 2. Answer the message.
         deps = AgentDeps(session=session, user=user, role=role, memories=memories)
-        result = await build_agent(user.role).run(text, deps=deps, message_history=history)
+        result = await _run_agent(build_agent(user.role), text, deps, history)
+        if result is None:
+            await session.rollback()
+            return FAILED
         answer = result.output
 
         await chat.add_message(session, conversation, "user", text, started)
