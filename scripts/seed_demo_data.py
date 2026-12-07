@@ -1,3 +1,4 @@
+import sys
 import asyncio
 import csv
 from datetime import datetime
@@ -17,7 +18,7 @@ from app.db.models import (
 )
 from app.db.session import SessionLocal, engine
 
-DATA = Path("data/demo")
+DATA = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("data/demo")
 TENANT_NAME = "Demo Media Co"
 
 

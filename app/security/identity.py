@@ -8,3 +8,4 @@ class CurrentUser:
     tenant_id: uuid.UUID
     full_name: str
     role: str
+    all_customers: bool = False

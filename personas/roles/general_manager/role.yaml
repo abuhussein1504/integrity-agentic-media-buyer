@@ -1,0 +1,12 @@
+name: general_manager
+all_customers: true
+tools:
+  - find_customer
+  - get_customer
+skills: []
+memory_categories:
+  - language
+  - answer_style
+  - report_format
+  - work_focus
+  - working_hours

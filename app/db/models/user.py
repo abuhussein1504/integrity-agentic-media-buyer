@@ -6,7 +6,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, IdMixin, TimestampMixin
 
-ROLE_CHECK = "role IN ('account_manager', 'campaign_manager')"
+ROLES = ("account_manager", "campaign_manager", "general_manager", "admin")
+ROLE_CHECK = "role IN (" + ", ".join(f"'{role}'" for role in ROLES) + ")"
 
 
 class User(IdMixin, TimestampMixin, Base):
