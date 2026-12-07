@@ -22,7 +22,11 @@ def build_agent(role_name: str) -> Agent[AgentDeps, str]:
     @agent.instructions
     def user_context(ctx: RunContext[AgentDeps]) -> str:
         user = ctx.deps.user
-        text = f"You are talking to {user.full_name} ({user.role}). Today is {date.today().isoformat()}."
+        text = (
+            f"Background only, do not repeat it unless asked: the user's name is "
+            f"{user.full_name} and their role is {user.role}. "
+            f"Today is {date.today().isoformat()}."
+        )
         if ctx.deps.memories:
             lines = "\n".join(f"- {k}: {v}" for k, v in ctx.deps.memories.items())
             text += (

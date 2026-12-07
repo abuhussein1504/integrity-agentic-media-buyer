@@ -68,3 +68,12 @@ async def add_message(
         Message(conversation_id=conversation.id, role=role, content=content, created_at=at)
     )
     conversation.last_message_at = at
+
+
+async def start_new_conversation(session: AsyncSession, user: CurrentUser) -> Conversation:
+    conversation = Conversation(
+        tenant_id=user.tenant_id, user_id=user.id, last_message_at=datetime.now(UTC)
+    )
+    session.add(conversation)
+    await session.flush()
+    return conversation
