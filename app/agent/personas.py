@@ -1,3 +1,4 @@
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -11,8 +12,10 @@ class RoleConfig(BaseModel):
     tools: list[str]
     skills: list[str] = []
     memory_categories: list[str] = []
+    all_customers: bool = False
 
 
+@lru_cache
 def load_role(role_name: str) -> RoleConfig:
     path = PERSONAS_DIR / "roles" / role_name / "role.yaml"
     with open(path, encoding="utf-8") as f:
@@ -20,7 +23,7 @@ def load_role(role_name: str) -> RoleConfig:
 
 
 def build_instructions(role_name: str) -> str:
-
+    """Base rules + company rules + role style, joined in this order."""
     parts = [
         PERSONAS_DIR / "base" / "SOUL.md",
         PERSONAS_DIR / "company" / "SOUL.md",
