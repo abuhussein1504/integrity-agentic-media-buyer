@@ -68,6 +68,11 @@ async def load_customers(
 ) -> dict[str, Customer]:
     customers: dict[str, Customer] = {}
     for row in read_csv("customers.csv"):
+        web_links = {
+            key: row[key].strip()
+            for key in ("website", "facebook", "instagram")
+            if (row.get(key) or "").strip()
+        }
         customer = (
             await session.execute(
                 select(Customer).where(
@@ -83,9 +88,12 @@ async def load_customers(
                 industry=row["industry"],
                 status=row["status"],
                 notes=row["notes"],
+                web_links=web_links,
             )
             session.add(customer)
             await session.flush()
+        else:
+            customer.web_links = web_links
         customers[row["external_id"]] = customer
 
         for key in [k for k in row["assigned_to"].split(";") if k]:

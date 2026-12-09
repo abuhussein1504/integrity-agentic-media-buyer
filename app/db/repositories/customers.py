@@ -69,3 +69,10 @@ async def get_customer_details(
         )
     ).scalars().all()
     return CustomerDetails(customer, list(contacts), list(interactions))
+
+
+async def get_accessible_customer(
+    session: AsyncSession, user: CurrentUser, customer_id: uuid.UUID
+) -> Customer | None:
+    stmt = _allowed_customers(user).where(Customer.id == customer_id)
+    return (await session.execute(stmt)).scalar_one_or_none()
