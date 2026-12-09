@@ -1,14 +1,16 @@
-<<<<<<< HEAD
 """Allow only public web addresses. Block local and internal network addresses, also after redirects.
 """
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import socket
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 ALLOWED_SCHEMES = frozenset({"http", "https"})
+ALLOWED_PORTS = frozenset({None, 80, 443})
+MAX_URL_LENGTH = 2000
 
 BLOCKED_HOSTNAMES = frozenset(
     {
@@ -45,8 +47,12 @@ BLOCKED_IPS = frozenset(
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 
-class UnsafeUrlError(ValueError):
-    """Raised when a URL fails SSRF or safety validation."""
+class UnsafeUrl(ValueError):
+    """The link is not allowed. The message is safe to show to the user."""
+
+
+# Alias for callers/tests using UnsafeUrlError.
+UnsafeUrlError = UnsafeUrl
 
 
 def _is_disallowed_ip(ip: IPAddress) -> bool:
@@ -77,18 +83,24 @@ def _is_disallowed_ip(ip: IPAddress) -> bool:
     )
 
 
+def is_public_ip(ip: str) -> bool:
+    """Return True if *ip* is a public, routable IPv4 or IPv6 address."""
+    addr = ipaddress.ip_address(ip)
+    return not _is_disallowed_ip(addr)
+
+
 def _check_hostname(hostname: str) -> str:
     """Normalize and validate a hostname against local/internal blocklists."""
     normalized = hostname.rstrip(".").lower()
     if not normalized:
-        raise UnsafeUrlError("URL hostname is empty.")
+        raise UnsafeUrl("URL hostname is empty.")
 
     if normalized in BLOCKED_HOSTNAMES:
-        raise UnsafeUrlError(f"Blocked hostname: {hostname!r}")
+        raise UnsafeUrl(f"Blocked hostname: {hostname!r}")
 
     for suffix in BLOCKED_HOST_SUFFIXES:
         if normalized.endswith(suffix):
-            raise UnsafeUrlError(f"Blocked internal/local hostname suffix: {hostname!r}")
+            raise UnsafeUrl(f"Blocked internal/local hostname suffix: {hostname!r}")
 
     return normalized
 
@@ -103,16 +115,16 @@ def _resolve_and_validate_host(hostname: str, port: int) -> list[str]:
 
     if literal_ip is not None:
         if _is_disallowed_ip(literal_ip):
-            raise UnsafeUrlError(f"Blocked non-public IP address: {literal_ip}")
+            raise UnsafeUrl(f"Blocked non-public IP address: {literal_ip}")
         return [str(literal_ip)]
 
     try:
         addr_info = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        raise UnsafeUrlError(f"Could not resolve hostname {hostname!r}: {exc}") from exc
+    except (socket.gaierror, UnicodeError) as exc:
+        raise UnsafeUrl(f"Could not resolve hostname {hostname!r}: {exc}") from exc
 
     if not addr_info:
-        raise UnsafeUrlError(f"No DNS records found for hostname {hostname!r}")
+        raise UnsafeUrl(f"No DNS records found for hostname {hostname!r}")
 
     resolved_ips: list[str] = []
     for _family, _socktype, _proto, _canonname, sockaddr in addr_info:
@@ -122,10 +134,10 @@ def _resolve_and_validate_host(hostname: str, port: int) -> list[str]:
         try:
             ip_obj = ipaddress.ip_address(ip_str_clean)
         except ValueError as exc:
-            raise UnsafeUrlError(f"Invalid resolved IP address {ip_str!r}") from exc
+            raise UnsafeUrl(f"Invalid resolved IP address {ip_str!r}") from exc
 
         if _is_disallowed_ip(ip_obj):
-            raise UnsafeUrlError(
+            raise UnsafeUrl(
                 f"Hostname {hostname!r} resolved to disallowed IP address {ip_obj}"
             )
         if ip_str_clean not in resolved_ips:
@@ -139,44 +151,44 @@ def validate_url_and_resolve(
 ) -> tuple[str, list[str]]:
     """Validate *url* for SSRF safety and return ``(cleaned_url, resolved_ips)``.
 
-    Raises ``UnsafeUrlError`` if the URL uses a disallowed scheme, contains
+    Raises ``UnsafeUrl`` if the URL uses a disallowed scheme, contains
     embedded credentials, targets a local/internal/metadata host, or resolves
     to any non-public IPv4/IPv6 address.
     """
     if not isinstance(url, str):
-        raise UnsafeUrlError("URL must be a string.")
+        raise UnsafeUrl("URL must be a string.")
 
     cleaned = url.strip()
     if not cleaned:
-        raise UnsafeUrlError("URL must not be empty.")
+        raise UnsafeUrl("URL must not be empty.")
 
     # Reject control characters, whitespace, and backslashes to prevent parser differentials.
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in cleaned):
-        raise UnsafeUrlError("URL contains invalid whitespace or control characters.")
+        raise UnsafeUrl("URL contains invalid whitespace or control characters.")
     if "\\" in cleaned:
-        raise UnsafeUrlError("URL contains disallowed backslash characters.")
+        raise UnsafeUrl("URL contains disallowed backslash characters.")
 
     parsed = urlsplit(cleaned)
     scheme = parsed.scheme.lower()
     if scheme not in ALLOWED_SCHEMES:
-        raise UnsafeUrlError(f"Disallowed URL scheme: {parsed.scheme!r}")
+        raise UnsafeUrl(f"Disallowed URL scheme: {parsed.scheme!r}")
 
     if not parsed.netloc:
-        raise UnsafeUrlError("URL is missing a network location (host).")
+        raise UnsafeUrl("URL is missing a network location (host).")
 
     if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
-        raise UnsafeUrlError("Embedded credentials in URL are not allowed.")
+        raise UnsafeUrl("Embedded credentials in URL are not allowed.")
 
     try:
         port = parsed.port
     except ValueError as exc:
-        raise UnsafeUrlError(f"Invalid URL port: {exc}") from exc
+        raise UnsafeUrl(f"Invalid URL port: {exc}") from exc
 
     effective_port = port if port is not None else (443 if scheme == "https" else 80)
 
     hostname = parsed.hostname
     if not hostname:
-        raise UnsafeUrlError("URL is missing a valid hostname.")
+        raise UnsafeUrl("URL is missing a valid hostname.")
 
     normalized_host = _check_hostname(hostname)
 
@@ -190,7 +202,7 @@ def validate_url_and_resolve(
             resolved_ips = []
         else:
             if _is_disallowed_ip(literal_ip):
-                raise UnsafeUrlError(f"Blocked non-public IP address: {literal_ip}")
+                raise UnsafeUrl(f"Blocked non-public IP address: {literal_ip}")
             resolved_ips = [str(literal_ip)]
 
     return cleaned, resolved_ips
@@ -207,7 +219,7 @@ def validate_redirect(
 ) -> str:
     """Resolve a redirect *location* relative to *current_url* and validate it."""
     if not isinstance(location, str) or not location.strip():
-        raise UnsafeUrlError("Redirect location must be a non-empty string.")
+        raise UnsafeUrl("Redirect location must be a non-empty string.")
     target_url = urljoin(current_url, location.strip())
     return validate_url(target_url, resolve_dns=resolve_dns)
 
@@ -216,69 +228,22 @@ def is_safe_url(url: str, *, resolve_dns: bool = True) -> bool:
     """Return True if *url* passes SSRF validation, False otherwise."""
     try:
         validate_url(url, resolve_dns=resolve_dns)
-    except UnsafeUrlError:
+    except UnsafeUrl:
         return False
     return True
-=======
-import asyncio
-import ipaddress
-import socket
-from urllib.parse import urlsplit, urlunsplit
-
-ALLOWED_SCHEMES = {"http", "https"}
-ALLOWED_PORTS = {None, 80, 443}
-MAX_URL_LENGTH = 2000
-
-
-class UnsafeUrl(Exception):
-    """The link is not allowed. The message is safe to show to the user."""
-
-
-def is_public_ip(ip: str) -> bool:
-    addr = ipaddress.ip_address(ip)
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        addr = addr.ipv4_mapped
-    return addr.is_global and not addr.is_multicast
-
-
-async def _resolve(host: str) -> list[str]:
-    try:
-        ipaddress.ip_address(host)
-        return [host]
-    except ValueError:
-        pass
-    try:
-        loop = asyncio.get_running_loop()
-        infos = await loop.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except (socket.gaierror, UnicodeError):
-        return []
-    return list({str(info[4][0]) for info in infos})
 
 
 async def check_url(url: str) -> str:
-    """Return the cleaned URL, or raise UnsafeUrl."""
+    """Async SSRF check used by ``web_fetch.py``; return the cleaned URL or raise ``UnsafeUrl``."""
+    if not isinstance(url, str):
+        raise UnsafeUrl("URL must be a string.")
     if len(url) > MAX_URL_LENGTH:
         raise UnsafeUrl("the link is too long")
-    parts = urlsplit(url.strip())
-    if parts.scheme.lower() not in ALLOWED_SCHEMES:
-        raise UnsafeUrl("only http and https links are allowed")
-    if parts.username or parts.password:
-        raise UnsafeUrl("links with a username or password are not allowed")
-    host = parts.hostname
-    if not host:
-        raise UnsafeUrl("the link has no website name")
-    try:
-        port = parts.port
-    except ValueError:
-        raise UnsafeUrl("the link has a bad port") from None
-    if port not in ALLOWED_PORTS:
-        raise UnsafeUrl("only the normal web ports are allowed")
 
-    addresses = await _resolve(host)
-    if not addresses:
-        raise UnsafeUrl("I could not find that website")
-    if not all(is_public_ip(ip) for ip in addresses):
-        raise UnsafeUrl("that address is not a public website")
+    cleaned = await asyncio.to_thread(validate_url, url)
+    parts = urlsplit(cleaned)
+    if parts.port not in ALLOWED_PORTS:
+        raise UnsafeUrl("only the normal web ports are allowed")
     return parts.geturl()
 
 
@@ -288,4 +253,3 @@ def normalize_url(url: str) -> str:
     return urlunsplit(
         (parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/"), parts.query, "")
     )
->>>>>>> e4f4256ba61463b320e475d847e5554c6887facd
