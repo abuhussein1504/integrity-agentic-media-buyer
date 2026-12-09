@@ -129,6 +129,8 @@ def _resolve_and_validate_host(hostname: str, port: int) -> list[str]:
     resolved_ips: list[str] = []
     for _family, _socktype, _proto, _canonname, sockaddr in addr_info:
         ip_str = sockaddr[0]
+        if not isinstance(ip_str, str):
+            raise UnsafeUrl(f"Invalid resolved IP address {ip_str!r}")
         # Strip IPv6 scope ID if present (e.g. fe80::1%eth0).
         ip_str_clean = ip_str.split("%", 1)[0]
         try:

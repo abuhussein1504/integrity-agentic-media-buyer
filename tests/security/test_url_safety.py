@@ -210,6 +210,16 @@ class TestObfuscatedIPsAndDnsResolution:
             with pytest.raises(UnsafeUrlError):
                 validate_url("https://nonexistent.invalid.example/")
 
+    def test_non_string_sockaddr_raises_unsafe_url_error(self) -> None:
+        with (
+            patch(
+                "app.security.url_safety.socket.getaddrinfo",
+                return_value=[(socket.AF_UNSPEC, socket.SOCK_STREAM, 0, "", (0, b""))],
+            ),
+            pytest.raises(UnsafeUrlError),
+        ):
+            validate_url("https://non-ip.example/")
+
 
 class TestRedirectValidation:
     def test_safe_relative_and_public_redirects(self) -> None:
