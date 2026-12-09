@@ -10,9 +10,16 @@ LIMITS_PATH = Path(__file__).resolve().parents[1] / "config" / "limits.yaml"
 class Limits(BaseModel):
     messages_per_minute: int = 10
     max_message_chars: int = 4000
-    history_messages: int = 20
+    history_messages: int = 10
     conversation_idle_hours: int = 12
     memory_value_max_chars: int = 200
+    search_max_results: int = 5
+    web_calls_per_hour: int = 30
+    fetch_timeout_seconds: int = 10
+    fetch_max_bytes: int = 2_000_000
+    max_redirects: int = 3
+    web_page_max_chars: int = 6000
+    finding_summary_max_chars: int = 2000
 
 
 @lru_cache

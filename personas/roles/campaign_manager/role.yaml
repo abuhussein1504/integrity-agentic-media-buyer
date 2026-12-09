@@ -2,6 +2,10 @@ name: campaign_manager
 tools:
   - find_customer
   - get_customer
+  - research_client
+  - search_web
+  - read_webpage
+  - save_finding
 skills: []
 memory_categories:
   - language

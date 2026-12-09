@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, IdMixin, TimestampMixin
@@ -17,6 +19,9 @@ class Customer(IdMixin, TimestampMixin, Base):
     industry: Mapped[str | None] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(50), default="active")
     notes: Mapped[str | None] = mapped_column(Text)
+    web_links: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
 
 
 class CustomerAccess(IdMixin, TimestampMixin, Base):

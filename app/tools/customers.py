@@ -68,6 +68,7 @@ async def get_customer(ctx: RunContext[AgentDeps], customer_id: str) -> dict[str
         "industry": c.industry,
         "status": c.status,
         "notes": c.notes,
+        "web_links": c.web_links,
         "contacts": [
             {"name": x.full_name, "job_title": x.job_title, "email": x.email, "phone": x.phone}
             for x in details.contacts

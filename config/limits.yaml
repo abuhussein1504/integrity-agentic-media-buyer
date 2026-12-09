@@ -3,3 +3,10 @@ max_message_chars: 4000
 history_messages: 10
 conversation_idle_hours: 12
 memory_value_max_chars: 200
+search_max_results: 5
+web_calls_per_hour: 30
+fetch_timeout_seconds: 10
+fetch_max_bytes: 2000000
+max_redirects: 3
+web_page_max_chars: 6000
+finding_summary_max_chars: 2000

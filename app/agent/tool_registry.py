@@ -3,10 +3,18 @@ from typing import Any
 
 from app.agent.personas import RoleConfig
 from app.tools.customers import find_customer, get_customer
+from app.tools.findings import save_finding
+from app.tools.web_reader import read_webpage
+from app.tools.web_search import search_web
+from app.tools.research_client import research_client
 
 TOOLS: dict[str, Callable[..., Any]] = {
     "find_customer": find_customer,
     "get_customer": get_customer,
+    "search_web": search_web,
+    "read_webpage": read_webpage,
+    "save_finding": save_finding,
+    "research_client": research_client,
 }
 
 
