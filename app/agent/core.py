@@ -7,6 +7,7 @@ from app.agent.deps import AgentDeps
 from app.agent.model_provider import build_model
 from app.agent.personas import build_instructions, load_role
 from app.agent.tool_registry import tools_for_role
+from app.agent.skills import skills_prompt
 
 
 @lru_cache
@@ -36,5 +37,9 @@ def build_agent(role_name: str) -> Agent[AgentDeps, str]:
         else:
             text += "\n\nThis user has no saved preferences yet."
         return text
+
+    @agent.instructions
+    def skill_list(ctx: RunContext[AgentDeps]) -> str:
+        return skills_prompt(ctx.deps.role)
 
     return agent

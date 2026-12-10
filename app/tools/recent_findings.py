@@ -1,0 +1,69 @@
+from typing import Any
+
+from pydantic_ai import RunContext
+
+from app.agent.deps import AgentDeps
+from app.db.repositories import customers as customers_repo
+from app.db.repositories import research as research_repo
+from app.db.repositories.audit import log_action
+from app.security.guards import UNTRUSTED_NOTE
+
+NOT_FOUND = "Client not found, or you do not have access to it."
+
+
+async def recent_findings(
+    ctx: RunContext[AgentDeps], client: str | None = None, days: int = 7
+) -> dict[str, Any]:
+    """Read research findings that were ALREADY saved, without any web call.
+
+    Use it for client briefs and daily reports. For fresh news use research_client.
+
+    Args:
+        client: Client name or client id. Leave empty for all clients the user can access.
+        days: How many past days to look at, from 1 to 90.
+    """
+    deps = ctx.deps
+    days = max(1, min(days, 90))
+
+    customer_id = None
+    target: dict[str, str | None] = {"target_type": None, "target_id": None}
+    if client and client.strip():
+        query = client.strip()
+        found = await customers_repo.find_customers(deps.session, deps.user, query, limit=5)
+        if not found:
+            return {"error": NOT_FOUND}
+        exact = [
+            c for c in found if c.name.lower() == query.lower() or c.external_id.lower() == query.lower()
+        ]
+        chosen = found[0] if len(found) == 1 else (exact[0] if len(exact) == 1 else None)
+        if chosen is None:
+            return {
+                "error": "Several clients match. Ask the user which one they mean.",
+                "matches": [{"client_id": c.external_id, "name": c.name} for c in found],
+            }
+        customer_id = chosen.id
+        target = {"target_type": "customer", "target_id": str(chosen.id)}
+
+    rows = await research_repo.recent_findings(deps.session, deps.user, customer_id, days)
+    await log_action(
+        deps.session,
+        deps.user,
+        "tool.recent_findings",
+        details={"days": days, "results": len(rows)},
+        **target,
+    )
+    return {
+        "note": UNTRUSTED_NOTE,
+        "days": days,
+        "count": len(rows),
+        "findings": [
+            {
+                "client": name,
+                "topic": f.topic,
+                "summary": f.summary,
+                "source_url": f.source_url,
+                "saved_on": f.created_at.date().isoformat(),
+            }
+            for f, name in rows
+        ],
+    }

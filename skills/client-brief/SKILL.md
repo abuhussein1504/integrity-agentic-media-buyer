@@ -1,16 +1,20 @@
 ---
 name: client-brief
-description: "Create a complete client brief as a Word file. Use when a manager asks for a brief or a client summary."
-version: 0
-required_tools:
-  - find_customer
-  - get_customer
-  - build_report
+description: Prepare a short brief about one client from our data and saved research, without new web calls.
 ---
-This file explains what the finished skill should contain. It is not the final skill.
 
-## Content
-Sections: business, goals, audience, offer, brand rules, history, open questions. What to do when data is missing: list it, never invent it. Output through build_report.
+# Client brief
 
-## Sections to write
-When to use, inputs, steps, output format, rules, behaviour when data is missing, one example with invented data.
+1. Find out which client the user means. If unclear, ask one short question.
+2. Call get_customer for the client details, contacts and recent interactions.
+3. Call recent_findings with the client name and days=30 to get saved public updates.
+4. Do not search the web. If the user wants fresh news, offer to research the client.
+5. Write the brief in this order, short, for Telegram:
+   - Who they are: industry, status, notes.
+   - Recent contact: the latest interactions with dates.
+   - Public updates we saved: one line each, with date and source URL.
+   - Suggested next steps: at most 3, clearly marked as suggestions, based only on the data
+     above.
+6. Leave out any section that has no data, and say in one line what is missing.
+   Follow the user's saved answer style and language.
+7. Never invent facts, numbers or dates.

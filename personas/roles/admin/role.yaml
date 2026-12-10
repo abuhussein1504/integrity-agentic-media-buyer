@@ -4,10 +4,15 @@ tools:
   - find_customer
   - get_customer
   - research_client
+  - recent_findings
   - search_web
   - read_webpage
   - save_finding
-skills: []
+  - load_skill
+skills:
+  - market-research
+  - client-brief
+  - daily-report
 memory_categories:
   - language
   - answer_style
