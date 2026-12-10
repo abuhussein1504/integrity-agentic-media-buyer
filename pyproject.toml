@@ -39,6 +39,21 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
+filterwarnings = [
+    # urllib3 prints this when PySocks is not installed. We do not use SOCKS proxies.
+    "ignore:SOCKS support in urllib3:urllib3.exceptions.DependencyWarning",
+]
+
+[tool.coverage.run]
+source = ["app"]  # measure every file in app/, not only the files that tests import
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+]
 
 [tool.ruff]
 line-length = 100

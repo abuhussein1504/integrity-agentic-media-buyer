@@ -165,12 +165,14 @@ class TestObfuscatedIPsAndDnsResolution:
     def test_obfuscated_ips_blocked_via_dns_resolution(
         self, url: str, resolved_ip: str
     ) -> None:
-        with patch(
-            "app.security.url_safety.socket.getaddrinfo",
-            return_value=_fake_addrinfo(resolved_ip),
+        with (
+            patch(
+                "app.security.url_safety.socket.getaddrinfo",
+                return_value=_fake_addrinfo(resolved_ip),
+            ),
+            pytest.raises(UnsafeUrlError),
         ):
-            with pytest.raises(UnsafeUrlError):
-                validate_url(url)
+            validate_url(url)
 
     @pytest.mark.parametrize(
         "resolved_ip",
@@ -187,28 +189,34 @@ class TestObfuscatedIPsAndDnsResolution:
         ],
     )
     def test_dns_resolving_to_private_range_is_blocked(self, resolved_ip: str) -> None:
-        with patch(
-            "app.security.url_safety.socket.getaddrinfo",
-            return_value=_fake_addrinfo(resolved_ip),
+        with (
+            patch(
+                "app.security.url_safety.socket.getaddrinfo",
+                return_value=_fake_addrinfo(resolved_ip),
+            ),
+            pytest.raises(UnsafeUrlError),
         ):
-            with pytest.raises(UnsafeUrlError):
-                validate_url("https://rebind.attacker.example/secret")
+            validate_url("https://rebind.attacker.example/secret")
 
     def test_mixed_public_and_private_dns_records_blocked(self) -> None:
-        with patch(
-            "app.security.url_safety.socket.getaddrinfo",
-            return_value=_fake_addrinfo("93.184.216.34", "10.0.0.5"),
+        with (
+            patch(
+                "app.security.url_safety.socket.getaddrinfo",
+                return_value=_fake_addrinfo("93.184.216.34", "10.0.0.5"),
+            ),
+            pytest.raises(UnsafeUrlError),
         ):
-            with pytest.raises(UnsafeUrlError):
-                validate_url("https://dual-record.example.com/")
+            validate_url("https://dual-record.example.com/")
 
     def test_dns_resolution_failure_raises_unsafe_url_error(self) -> None:
-        with patch(
-            "app.security.url_safety.socket.getaddrinfo",
-            side_effect=socket.gaierror("Name or service not known"),
+        with (
+            patch(
+                "app.security.url_safety.socket.getaddrinfo",
+                side_effect=socket.gaierror("Name or service not known"),
+            ),
+            pytest.raises(UnsafeUrlError),
         ):
-            with pytest.raises(UnsafeUrlError):
-                validate_url("https://nonexistent.invalid.example/")
+            validate_url("https://nonexistent.invalid.example/")
 
     def test_non_string_sockaddr_raises_unsafe_url_error(self) -> None:
         with (
@@ -252,12 +260,14 @@ class TestRedirectValidation:
             validate_redirect("https://example.com/start", location, resolve_dns=False)
 
     def test_redirect_to_private_dns_target_blocked(self) -> None:
-        with patch(
-            "app.security.url_safety.socket.getaddrinfo",
-            return_value=_fake_addrinfo("192.168.1.50"),
+        with (
+            patch(
+                "app.security.url_safety.socket.getaddrinfo",
+                return_value=_fake_addrinfo("192.168.1.50"),
+            ),
+            pytest.raises(UnsafeUrlError),
         ):
-            with pytest.raises(UnsafeUrlError):
-                validate_redirect("https://example.com/start", "https://internal-alias.example/")
+            validate_redirect("https://example.com/start", "https://internal-alias.example/")
 
 
 @pytest.mark.parametrize(
