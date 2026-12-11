@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     database_url: str
+    storage_dir: str = "output"
 
     telegram_bot_token: SecretStr
     model_name: str

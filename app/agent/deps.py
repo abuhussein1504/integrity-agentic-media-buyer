@@ -1,10 +1,20 @@
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.personas import RoleConfig
 from app.security.identity import CurrentUser
+
+
+@dataclass(frozen=True)
+class OutgoingFile:
+    """A file a tool made. The bot sends it to the user after the answer."""
+
+    path: Path
+    filename: str
+    caption: str = ""
 
 
 @dataclass
@@ -13,8 +23,9 @@ class AgentDeps:
     user: CurrentUser
     role: RoleConfig
     memories: dict[str, str] = field(default_factory=dict)
-    seen_urls: set[str] = field(default_factory=set)  # sources found in this message
-    research_customer_id: uuid.UUID | None = None  # set by code when research is about a client
+    seen_urls: set[str] = field(default_factory=set)
+    research_customer_id: uuid.UUID | None = None
+    outbox: list[OutgoingFile] = field(default_factory=list)
 
     def audit_target(self) -> dict[str, str | None]:
         """Audit columns for web actions: the client being researched, if any."""

@@ -20,6 +20,7 @@ class Limits(BaseModel):
     max_redirects: int = 3
     web_page_max_chars: int = 6000
     finding_summary_max_chars: int = 2000
+    reports_per_hour: int = 10
 
 
 @lru_cache

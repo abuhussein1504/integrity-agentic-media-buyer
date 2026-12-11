@@ -331,7 +331,7 @@ async def test_one_message_at_a_time_per_person(db, monkeypatch, quiet_typing):
     await register(db, "111")
     events: list[str] = []
 
-    async def slow(session, user, text):
+    async def slow(session, user, text, outbox):
         events.append(f"start {text}")
         await asyncio.sleep(0.05)
         events.append(f"end {text}")

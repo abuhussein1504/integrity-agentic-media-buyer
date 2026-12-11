@@ -8,6 +8,7 @@ tools:
   - read_webpage
   - save_finding
   - load_skill
+  - build_report
 skills:
   - market-research
   - client-brief

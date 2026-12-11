@@ -5,7 +5,7 @@ from pydantic_ai import Agent
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.core import build_agent
-from app.agent.deps import AgentDeps
+from app.agent.deps import AgentDeps, OutgoingFile
 from app.agent.personas import load_role
 from app.config import get_settings
 from app.db.repositories import chat, memory
@@ -30,6 +30,7 @@ def looks_like_tool_call(text: str) -> bool:
 
 async def _run_agent(agent: Agent[AgentDeps, str], text: str, deps: AgentDeps, history: list):
     for attempt in range(1, MAX_ATTEMPTS + 1):
+        deps.outbox.clear()
         try:
             result = await agent.run(text, deps=deps, message_history=history)
         except Exception:
@@ -42,7 +43,14 @@ async def _run_agent(agent: Agent[AgentDeps, str], text: str, deps: AgentDeps, h
     return None
 
 
-async def handle_message(session: AsyncSession, user: CurrentUser, text: str) -> str:
+async def handle_message(
+    session: AsyncSession,
+    user: CurrentUser,
+    text: str,
+    outbox: list[OutgoingFile] | None = None,
+) -> str:
+    """Answer one message. Files made by tools are added to `outbox` for the caller to send."""
+    files = outbox if outbox is not None else []
     limits = get_limits()
     if not message_limiter.allow(str(user.id)):
         return TOO_FAST
@@ -74,9 +82,10 @@ async def handle_message(session: AsyncSession, user: CurrentUser, text: str) ->
             await log_usage(session, user, model_name, pref_in, pref_out)
 
         # 2. Answer the message.
-        deps = AgentDeps(session=session, user=user, role=role, memories=memories)
+        deps = AgentDeps(session=session, user=user, role=role, memories=memories, outbox=files)
         result = await _run_agent(build_agent(user.role), text, deps, history)
         if result is None:
+            files.clear()
             await session.rollback()
             return FAILED
         answer = result.output
@@ -90,6 +99,7 @@ async def handle_message(session: AsyncSession, user: CurrentUser, text: str) ->
         await session.commit()
         return answer
     except Exception:
+        files.clear()
         await session.rollback()
         logger.exception("handle_message failed for user %s", user.id)
         return FAILED

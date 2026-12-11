@@ -20,4 +20,7 @@ description: Research the latest public updates about one of our clients and rep
      saved for this client.
 7. Say that the sources were saved with the client. Do not call save_finding again for the
    same sources.
-8. If nothing new was found, say so plainly. Never invent updates.
+8. Only if the user asks for a file or a document: after the answer, call build_report with
+   kind="research_report", the client name, a title, sections (findings, ideas), and sources
+   (only links that research_client returned). Say in one sentence that the file is attached.
+9. If nothing new was found, say so plainly. Never invent updates.

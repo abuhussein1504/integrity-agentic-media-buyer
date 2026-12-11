@@ -8,6 +8,7 @@ from app.tools.web_reader import read_webpage
 from app.tools.web_search import search_web
 from app.tools.research_client import research_client
 from app.tools.recent_findings import recent_findings
+from app.tools.reports import build_report
 from app.tools.skills import load_skill
 
 TOOLS: dict[str, Callable[..., Any]] = {
@@ -19,6 +20,7 @@ TOOLS: dict[str, Callable[..., Any]] = {
     "research_client": research_client,
     "recent_findings": recent_findings,
     "load_skill": load_skill,
+    "build_report": build_report,
 }
 
 

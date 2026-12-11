@@ -11,6 +11,7 @@ If Postgres is not running, the database tests are skipped with a clear message.
 
 import asyncio
 import os
+import tempfile
 from collections.abc import AsyncIterator, Iterator
 
 import asyncpg  # type: ignore[import-untyped]
@@ -32,10 +33,11 @@ os.environ["TELEGRAM_BOT_TOKEN"] = "123456:TEST-TOKEN"
 os.environ["MODEL_NAME"] = "test-model"
 os.environ["MODEL_API_KEY"] = "test-model-key"
 os.environ["SEARCH_API_KEY"] = "test-search-key"
+os.environ["STORAGE_DIR"] = tempfile.mkdtemp(prefix="integrity-test-files-")  # never output/
 
 import app.db.models  # noqa: F401  (registers all tables)
 from app.db.base import Base
-from app.security.rate_limit import message_limiter, web_limiter
+from app.security.rate_limit import message_limiter, report_limiter, web_limiter
 
 
 async def _create_schema() -> None:
@@ -102,8 +104,8 @@ async def session(database: str) -> AsyncIterator[AsyncSession]:
 @pytest.fixture(autouse=True)
 def reset_limiters() -> Iterator[None]:
     """The rate limiters are global, so clear them around every test."""
-    for limiter in (message_limiter, web_limiter):
+    for limiter in (message_limiter, web_limiter, report_limiter):
         limiter._events.clear()
     yield
-    for limiter in (message_limiter, web_limiter):
+    for limiter in (message_limiter, web_limiter, report_limiter):
         limiter._events.clear()

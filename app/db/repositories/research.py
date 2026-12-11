@@ -81,3 +81,12 @@ async def recent_findings(
         )
     rows = (await session.execute(stmt)).all()
     return [(finding, name) for finding, name in rows]
+
+
+async def finding_urls(session: AsyncSession, user: CurrentUser, customer_id: uuid.UUID) -> set[str]:
+    """Source links already saved for one client (the caller checked access to the client)."""
+    stmt = select(ResearchFinding.source_url).where(
+        ResearchFinding.tenant_id == user.tenant_id,
+        ResearchFinding.customer_id == customer_id,
+    )
+    return set((await session.execute(stmt)).scalars())

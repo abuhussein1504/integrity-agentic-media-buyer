@@ -10,3 +10,4 @@ fetch_max_bytes: 2000000
 max_redirects: 3
 web_page_max_chars: 6000
 finding_summary_max_chars: 2000
+reports_per_hour: 10

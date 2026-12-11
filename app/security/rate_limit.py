@@ -23,3 +23,4 @@ class RateLimiter:
 
 message_limiter = RateLimiter(get_limits().messages_per_minute)
 web_limiter = RateLimiter(get_limits().web_calls_per_hour, window_seconds=3600.0)
+report_limiter = RateLimiter(get_limits().reports_per_hour, window_seconds=3600.0)

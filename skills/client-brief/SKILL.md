@@ -15,6 +15,11 @@ description: Prepare a short brief about one client from our data and saved rese
    - Public updates we saved: one line each, with date and source URL.
    - Suggested next steps: at most 3, clearly marked as suggestions, based only on the data
      above.
-6. Leave out any section that has no data, and say in one line what is missing.
+6. Unless the user asks for chat only, also make the Word file: call build_report with
+   kind="brief", the client name, a short title, the same sections as above (a heading plus
+   short paragraphs or bullets each), and sources (only links from recent_findings). Then
+   answer in two or three sentences: the file is attached, and the main point. Do not paste
+   the whole brief again.
+7. Leave out any section that has no data, and say in one line what is missing.
    Follow the user's saved answer style and language.
-7. Never invent facts, numbers or dates.
+8. Never invent facts, numbers or dates.
