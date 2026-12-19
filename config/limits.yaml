@@ -1,6 +1,6 @@
 messages_per_minute: 10
 max_message_chars: 4000
-history_messages: 10
+history_messages: 6
 conversation_idle_hours: 12
 memory_value_max_chars: 200
 search_max_results: 5
