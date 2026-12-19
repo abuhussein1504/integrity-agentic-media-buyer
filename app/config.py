@@ -12,6 +12,7 @@ class Settings(BaseSettings):
 
     database_url: str
     storage_dir: str = "output"
+    scheduler_enabled: bool = True
 
     telegram_bot_token: SecretStr
     model_name: str
