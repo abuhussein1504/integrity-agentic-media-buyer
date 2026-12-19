@@ -4,12 +4,16 @@ tools:
   - find_customer
   - get_customer
   - research_client
+  - research_clients
   - recent_findings
   - search_web
   - read_webpage
   - save_finding
   - load_skill
   - build_report
+  - create_schedule
+  - list_schedules
+  - stop_schedule
 skills:
   - market-research
   - client-brief
@@ -20,3 +24,4 @@ memory_categories:
   - report_format
   - work_focus
   - working_hours
+  - timezone
