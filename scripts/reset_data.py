@@ -8,10 +8,16 @@ from app.db.session import engine
 
 ALL_TABLES = [
     "tenants", "users", "user_identities", "invites", "customers", "customer_access",
-    "contacts", "interactions", "research_findings", "files", "conversations",
-    "messages", "user_memories", "schedules", "job_runs", "audit_log", "usage_log",
+    "contacts", "interactions", "research_findings", "finding_deliveries", "files",
+    "conversations", "messages", "user_memories", "schedules", "job_runs",
+    "audit_log", "usage_log",
+]
+TEST_TABLES = [
+    "messages", "conversations", "user_memories", "research_findings", "finding_deliveries",
+    "files", "schedules", "job_runs", "audit_log", "usage_log",
 ]
 CHAT_TABLES = ["messages", "conversations", "user_memories", "audit_log", "usage_log"]
+SCOPES = {"all": ALL_TABLES, "test": TEST_TABLES, "chat": CHAT_TABLES}
 
 
 async def main(scope: str, yes: bool) -> None:
@@ -19,7 +25,7 @@ async def main(scope: str, yes: bool) -> None:
         print("Refused: APP_ENV is not 'dev'.")
         return
 
-    tables = ALL_TABLES if scope == "all" else CHAT_TABLES
+    tables = SCOPES[scope]
     print(f"Database: {engine.url.render_as_string(hide_password=True)}")
     print(f"Will empty {len(tables)} tables: {', '.join(tables)}")
     if not yes and input("Type RESET to continue: ").strip() != "RESET":
@@ -35,9 +41,14 @@ async def main(scope: str, yes: bool) -> None:
 parser = argparse.ArgumentParser()
 parser.add_argument(
     "--scope",
-    choices=["chat", "all"],
-    default="chat",
-    help="chat = messages, memories, audit and usage only. all = everything, including users and clients.",
+    choices=list(SCOPES),
+    default="test",
+    help=(
+        "test = everything the agent produced (chat, memories, findings, files, schedules, "
+        "runs, audit, usage); users and clients stay. "
+        "all = everything, including users and clients. "
+        "chat = only messages, memories, audit and usage."
+    ),
 )
 parser.add_argument("--yes", action="store_true", help="skip the confirmation question")
 args = parser.parse_args()
