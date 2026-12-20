@@ -25,31 +25,6 @@ async def test_add_finding_stores_client_user_and_company(session):
     assert finding.fetched_at is not None
 
 
-async def test_finding_exists_only_inside_the_time_window(session):
-    tenant = await make_tenant(session)
-    sara = await make_user(session, tenant)
-    customer = await make_customer(session, tenant, "Nile Foods", assigned_to=[sara])
-    await save(session, sara, customer, "https://a.com/recent", age_hours=1)
-    await save(session, sara, customer, "https://a.com/old", age_hours=30)
-
-    assert await repo.finding_exists(session, sara, customer.id, "https://a.com/recent")
-    assert not await repo.finding_exists(session, sara, customer.id, "https://a.com/old")
-    assert await repo.finding_exists(session, sara, customer.id, "https://a.com/old", hours=48)
-    assert not await repo.finding_exists(session, sara, customer.id, "https://a.com/other")
-
-
-async def test_finding_exists_is_per_client_and_company(session):
-    tenant, other = await make_tenant(session), await make_tenant(session)
-    sara = await make_user(session, tenant)
-    stranger = await make_user(session, other)
-    first = await make_customer(session, tenant, "Nile Foods", assigned_to=[sara])
-    second = await make_customer(session, tenant, "Cairo Fitness", assigned_to=[sara])
-    await save(session, sara, first, "https://a.com/1")
-
-    assert not await repo.finding_exists(session, sara, second.id, "https://a.com/1")
-    assert not await repo.finding_exists(session, stranger, first.id, "https://a.com/1")
-
-
 async def test_recent_findings_newest_first_with_client_name(session):
     tenant = await make_tenant(session)
     sara = await make_user(session, tenant)

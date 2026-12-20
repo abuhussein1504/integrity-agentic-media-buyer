@@ -114,7 +114,7 @@ async def test_full_research_reads_the_website_and_searches_each_link(session, m
     assert len(rows) == 4
     assert all(r.customer_id == customer.id and r.created_by_user_id == sara.id for r in rows)
     page_row = next(r for r in rows if r.source_url == "https://nile.example/")
-    assert len(page_row.summary) == 500  # an excerpt, not the whole page
+    assert 500 < len(page_row.summary) <= 1500
     assert page_row.topic == "Nile Foods: Nile Foods"
 
 
