@@ -1,3 +1,7 @@
-# Default timing. Proposed.
 timezone: Africa/Cairo
 daily_report_at: "09:00"
+
+catchup_minutes: 120
+daily_report_max_clients: 3
+job_attempts: 2 # How many times a failed job is tried before the owner is told.
+prepare_minutes: 5

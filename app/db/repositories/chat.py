@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Conversation, Message
 from app.security.identity import CurrentUser
 
+HISTORY_MESSAGE_MAX_CHARS = 1000
+
 
 async def get_or_create_conversation(
     session: AsyncSession, user: CurrentUser, idle_hours: int
@@ -34,6 +36,12 @@ async def get_or_create_conversation(
     return conversation
 
 
+def _shorten(text: str) -> str:
+    if len(text) <= HISTORY_MESSAGE_MAX_CHARS:
+        return text
+    return text[:HISTORY_MESSAGE_MAX_CHARS] + " ... (shortened)"
+
+
 async def load_history(
     session: AsyncSession, conversation_id, limit: int
 ) -> list[ModelMessage]:
@@ -50,10 +58,11 @@ async def load_history(
 
     history: list[ModelMessage] = []
     for row in rows:
+        content = _shorten(row.content)
         if row.role == "user":
-            history.append(ModelRequest(parts=[UserPromptPart(content=row.content)]))
+            history.append(ModelRequest(parts=[UserPromptPart(content=content)]))
         else:
-            history.append(ModelResponse(parts=[TextPart(content=row.content)]))
+            history.append(ModelResponse(parts=[TextPart(content=content)]))
     return history
 
 

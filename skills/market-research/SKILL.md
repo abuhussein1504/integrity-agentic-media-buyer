@@ -12,7 +12,8 @@ description: Research the latest public updates about one of our clients and rep
 4. Read the sources and the problems list. Do not call search_web for the same client.
 5. Only if the user also asks about the client's industry or market, make ONE search_web call
    about the industry. Never put private client details in that query.
-6. Answer in this order, short, for Telegram:
+6. Answer in this order, short, for Telegram. Start with the client name and a colon on its
+   own line (for example "Nile Foods:"), then the content under it:
    - From the client's own pages: what is new, with the source URL.
    - From the general web: what was found, with the source URL. Say it may describe another
      company with a similar name.
@@ -24,3 +25,10 @@ description: Research the latest public updates about one of our clients and rep
    kind="research_report", the client name, a title, sections (findings, ideas), and sources
    (only links that research_client returned). Say in one sentence that the file is attached.
 9. If nothing new was found, say so plainly. Never invent updates.
+10. Several clients, or "all my clients": call research_clients (it researches up to 3 clients
+    per call and tells you who is still waiting; call it again with those names). Then read
+    the results with recent_findings. Write one block per client, each starting with the
+    client name and a colon on its own line. For a Word file call build_report ONCE with all the
+    names in `clients` and one section per client. Always say which clients were covered and
+    which were not (no links saved, hourly web limit reached). Never present a partial result
+    as complete.

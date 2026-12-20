@@ -3,6 +3,7 @@ import re
 
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
+from aiogram import Bot
 from aiogram.types import Message
 
 CHUNK_SIZE = 3500  # Telegram's limit is 4096 characters
@@ -39,3 +40,14 @@ async def reply_formatted(message: Message, text: str) -> None:
             await message.answer(to_html(chunk), parse_mode=ParseMode.HTML)
         except TelegramBadRequest:
             await message.answer(chunk, parse_mode=None)
+
+
+async def send_formatted(bot: Bot, chat_id: int, text: str) -> None:
+    """Send a message without an incoming message to reply to (scheduled jobs use this)."""
+    if not text.strip():
+        return
+    for chunk in split_text(text):
+        try:
+            await bot.send_message(chat_id, to_html(chunk), parse_mode=ParseMode.HTML)
+        except TelegramBadRequest:
+            await bot.send_message(chat_id, chunk, parse_mode=None)

@@ -1,5 +1,6 @@
 import logging
 import secrets
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -42,6 +43,25 @@ async def get_current_user(
     )
     user = (await session.execute(stmt)).scalar_one_or_none()
     return _to_current_user(user) if user else None
+
+
+async def get_current_user_by_id(session: AsyncSession, user_id: uuid.UUID) -> CurrentUser | None:
+    """The user with their CURRENT role and status. Jobs use this, so a user who was
+    deactivated or changed role after creating a schedule gets the new permissions."""
+    stmt = select(User).where(User.id == user_id, User.is_active.is_(True))
+    user = (await session.execute(stmt)).scalar_one_or_none()
+    return _to_current_user(user) if user else None
+
+
+async def get_telegram_id(session: AsyncSession, user_id: uuid.UUID) -> int | None:
+    stmt = select(UserIdentity.external_id).where(
+        UserIdentity.user_id == user_id, UserIdentity.provider == "telegram"
+    )
+    external_id = (await session.execute(stmt)).scalar_one_or_none()
+    try:
+        return int(external_id) if external_id is not None else None
+    except ValueError:
+        return None
 
 
 async def create_invite(session: AsyncSession, tenant_id, role: str, hours: int) -> Invite:

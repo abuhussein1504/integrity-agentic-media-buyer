@@ -6,7 +6,7 @@ from functools import lru_cache
 from pydantic import BaseModel
 from pydantic_ai import Agent
 
-from app.agent.model_provider import build_model
+from app.agent.model_provider import build_model, EXTRACTOR_SETTINGS
 from app.limits import get_limits
 
 logger = logging.getLogger(__name__)
@@ -20,6 +20,10 @@ CATEGORY_HELP = {
     "report_format": "the layout or format the user wants for reports",
     "work_focus": "what the user mainly works on",
     "working_hours": "when the user works or wants scheduled reports",
+    "timezone": (
+        "the IANA time zone name of the user, for example Africa/Cairo or Asia/Dubai, "
+        "only when the user says where they are or asks to change their time zone"
+    ),
 }
 
 INSTRUCTIONS = """You read ONE message from a user of a work assistant.
@@ -49,7 +53,7 @@ def _extractor() -> Agent[None, str]:
     return Agent(
         build_model(),
         instructions=INSTRUCTIONS,
-        model_settings={"temperature": 0},
+        model_settings=EXTRACTOR_SETTINGS,
     )
 
 

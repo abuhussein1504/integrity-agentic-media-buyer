@@ -4,12 +4,14 @@ from typing import Any
 from app.agent.personas import RoleConfig
 from app.tools.customers import find_customer, get_customer
 from app.tools.findings import save_finding
-from app.tools.web_reader import read_webpage
-from app.tools.web_search import search_web
-from app.tools.research_client import research_client
 from app.tools.recent_findings import recent_findings
 from app.tools.reports import build_report
+from app.tools.research_client import research_client
+from app.tools.research_clients import research_clients
+from app.tools.schedules import create_schedule, list_schedules, stop_schedule
 from app.tools.skills import load_skill
+from app.tools.web_reader import read_webpage
+from app.tools.web_search import search_web
 
 TOOLS: dict[str, Callable[..., Any]] = {
     "find_customer": find_customer,
@@ -18,9 +20,13 @@ TOOLS: dict[str, Callable[..., Any]] = {
     "read_webpage": read_webpage,
     "save_finding": save_finding,
     "research_client": research_client,
+    "research_clients": research_clients,
     "recent_findings": recent_findings,
     "load_skill": load_skill,
     "build_report": build_report,
+    "create_schedule": create_schedule,
+    "list_schedules": list_schedules,
+    "stop_schedule": stop_schedule,
 }
 
 

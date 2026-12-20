@@ -26,13 +26,66 @@ SOCIAL_DOMAINS = {
 }
 MAX_SOCIAL_LINKS = 2
 MAX_SAVED = 8
+# Results that are not real updates: download files and pages that failed to load.
+BAD_EXTENSIONS = (
+    ".whl",
+    ".zip",
+    ".gz",
+    ".tgz",
+    ".tar",
+    ".bz2",
+    ".xz",
+    ".7z",
+    ".rar",
+    ".exe",
+    ".msi",
+    ".dmg",
+    ".pkg",
+    ".deb",
+    ".rpm",
+    ".apk",
+    ".iso",
+    ".jar",
+)
+FAILED_PAGE_MARKERS = (
+    "fallback page",
+    "script issues",
+    "enable javascript",
+    "javascript is disabled",
+    "javascript is required",
+    "access denied",
+    "403 forbidden",
+    "404 not found",
+    "page not found",
+    "just a moment",
+    "captcha",
+    "verify you are human",
+    "cookies are disabled",
+)
+MAX_EXTRA_PAGES = 3  # news, blog or press pages found through the home page
+NEWS_WORDS = (
+    "news",
+    "blog",
+    "press",
+    "update",
+    "article",
+    "media",
+    "stories",
+    "story",
+    "announce",
+    "أخبار",
+    "اخبار",
+    "مدونة",
+    "مقال",
+    "الصحافة",
+)
 
 Source = dict[str, Any]  # keys starting with "_" are internal and never sent to the model
 
 
 def _domain(url: str) -> str:
     host = (urlsplit(url).hostname or "").lower()
-    return host[4:] if host.startswith("www.") else host
+    return host.removeprefix("www.")
 
 
 def _handle(url: str) -> str:
@@ -48,21 +101,61 @@ def _pick(found: list[Customer], query: str) -> Customer | None:
     return exact[0] if len(exact) == 1 else None
 
 
-async def _website_page(url: str) -> tuple[list[Source], str | None]:
+def is_real_update(source: Source) -> bool:
+    """False for download links (.whl, .zip, ...) and for pages that did not really load."""
+    if urlsplit(source["url"]).path.lower().endswith(BAD_EXTENSIONS):
+        return False
+    start = f"{source.get('title') or ''} {(source.get('_excerpt') or '')[:300]}".lower()
+    return not any(marker in start for marker in FAILED_PAGE_MARKERS)
+
+
+def _source_from_page(page: Any, text_chars: int) -> Source:
+    return {
+        "kind": "client_website_page",
+        "url": page.url,
+        "title": page.title,
+        "text": page.text[:text_chars],
+        "_excerpt": page.text[:1500],  # what is saved: enough to tell later if the page changed
+    }
+
+
+def _news_links(page: Any, website_domain: str) -> list[str]:
+    """Pages of the same website that look like news, blog or press pages."""
+    found: list[str] = []
+    for url, label in page.links:
+        if _domain(url) != website_domain or normalize_url(url) == normalize_url(page.url):
+            continue
+        haystack = f"{urlsplit(url).path} {label}".lower()
+        if any(word in haystack for word in NEWS_WORDS) and url not in found:
+            found.append(url)
+        if len(found) >= MAX_EXTRA_PAGES:
+            break
+    return found
+
+
+async def _extra_page(url: str) -> list[Source]:
+    try:
+        page = await fetch_page(url)
+    except (UnsafeUrl, FetchError) as exc:
+        logger.info("skipped a news page: %s", exc)
+        return []
+    return [_source_from_page(page, 1200)]
+
+
+async def _website_pages(url: str, user_key: str) -> tuple[list[Source], str | None]:
+    """The home page, then up to MAX_EXTRA_PAGES news pages found on it."""
     try:
         page = await fetch_page(url)
     except UnsafeUrl as exc:
         return [], f"the client's website link was blocked: {exc}"
     except FetchError as exc:
         return [], f"could not read the client's website: {exc}"
-    source: Source = {
-        "kind": "client_website_page",
-        "url": page.url,
-        "title": page.title,
-        "text": page.text[:2500],
-        "_excerpt": page.text[:500],
-    }
-    return [source], None
+    sources = [_source_from_page(page, 2000)]
+    extra = _news_links(page, _domain(page.url))
+    allowed = [link for link in extra if web_limiter.allow(user_key)]
+    for result in await asyncio.gather(*(_extra_page(link) for link in allowed)):
+        sources.extend(result)
+    return sources, None
 
 
 async def _search_source(
@@ -114,6 +207,13 @@ async def research_client(
             "matches": [{"client_id": c.external_id, "name": c.name} for c in found],
         }
 
+    return await research_customer(deps, customer, focus)
+
+
+async def research_customer(
+    deps: AgentDeps, customer: Customer, focus: str | None = None
+) -> dict[str, Any]:
+    """Research one client the caller already checked access for. Used by the tool and by jobs."""
     deps.research_customer_id = customer.id  # from now on, web audit rows point to this client
     links = {k: v for k, v in (customer.web_links or {}).items() if v}
     focus_text = (focus or "latest news and updates").strip()[:100]
@@ -122,11 +222,13 @@ async def research_client(
     tasks = []
     website = links.get("website")
     if website:
-        tasks.append(_website_page(website))
+        tasks.append(_website_pages(website, str(deps.user.id)))
         domain = _domain(website)
         if domain:
             tasks.append(
-                _search_source("client_site_search", f"{customer.name} {focus_text}", [domain], None)
+                _search_source(
+                    "client_site_search", f"{customer.name} {focus_text}", [domain], None
+                )
             )
     social_used = 0
     for key, social_domain in SOCIAL_DOMAINS.items():
@@ -142,9 +244,7 @@ async def research_client(
                     "month",
                 )
             )
-    tasks.append(
-        _search_source("general_web", f"{customer.name} {focus_text}", None, "month")
-    )
+    tasks.append(_search_source("general_web", f"{customer.name} {focus_text}", None, "month"))
 
     await log_action(
         deps.session,
@@ -167,12 +267,16 @@ async def research_client(
         problems.append("No website or social page is saved for this client.")
     sources: list[Source] = []
     seen: set[str] = set()
+    skipped = 0
     for found_sources, problem in outcomes:
         if problem:
             problems.append(problem)
         for source in found_sources:
             key = normalize_url(source["url"])
             if key in seen:
+                continue
+            if not is_real_update(source):
+                skipped += 1
                 continue
             seen.add(key)
             deps.seen_urls.add(key)
@@ -186,10 +290,10 @@ async def research_client(
         excerpt = (source.get("_excerpt") or "").strip()
         if not excerpt:
             continue
-        if await research_repo.finding_exists(
-            deps.session, deps.user, customer.id, source["url"][:2000]
+        if await research_repo.finding_unchanged(
+            deps.session, deps.user, customer.id, source["url"][:2000], excerpt
         ):
-            continue
+            continue  # the page says the same as when we saved it: nothing new
         title = (source.get("title") or "").strip()
         await research_repo.add_finding(
             deps.session,
@@ -207,6 +311,7 @@ async def research_client(
         "client": {"name": customer.name, "client_id": customer.external_id},
         "links_on_file": list(links) or "none",
         "new_findings_saved": saved,
+        "skipped_low_quality": skipped,
         "sources": [{k: v for k, v in s.items() if not k.startswith("_")} for s in sources],
         "problems": problems,
         "reminder": (

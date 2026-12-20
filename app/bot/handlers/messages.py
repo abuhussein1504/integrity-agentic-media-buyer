@@ -14,11 +14,21 @@ from app.bot.handlers.common import NOT_REGISTERED, user_from_message
 from app.db.session import SessionLocal
 
 logger = logging.getLogger(__name__)
+SLOW_AFTER_SECONDS = 12
+SLOW_NOTICE = "Still working on it. This is taking longer than usual, please wait a moment."
 
 router = Router(name="messages")
 router.message.filter(F.chat.type == "private")
 
 _locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+async def _tell_if_slow(message: Message) -> None:
+    await asyncio.sleep(SLOW_AFTER_SECONDS)
+    try:
+        await message.answer(SLOW_NOTICE)
+    except TelegramAPIError:
+        logger.warning("could not send the slow-answer notice")
 
 
 @router.message(F.text, ~F.text.startswith("/"))
@@ -34,8 +44,12 @@ async def on_text(message: Message, bot: Bot) -> None:
             if user is None:
                 await message.answer(NOT_REGISTERED)
                 return
-            async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
-                answer = await handle_message(session, user, message.text, outbox=files)
+            slow_notice = asyncio.create_task(_tell_if_slow(message))
+            try:
+                async with ChatActionSender.typing(bot=bot, chat_id=message.chat.id):
+                    answer = await handle_message(session, user, message.text, outbox=files)
+            finally:
+                slow_notice.cancel()
     await reply_formatted(message, answer)
     for file in files:
         try:

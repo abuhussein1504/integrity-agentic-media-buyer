@@ -21,8 +21,10 @@ logger = logging.getLogger(__name__)
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "templates"
 MAX_SECTIONS = 12
+MAX_CLIENTS = 10
 MAX_SOURCES = 20
 MAX_TOTAL_CHARS = 20_000
+NO_FILES = "Files cannot be made in this run. Write the answer as a normal message instead."
 REPORT_LIMIT = "The hourly report limit was reached. Please try again later."
 
 # kind -> (label shown in the file, value stored in files.kind and used as template name)
@@ -44,26 +46,31 @@ def _text_size(sections: list[ReportSection], title: str) -> int:
 async def build_report(
     ctx: RunContext[AgentDeps],
     kind: Literal["brief", "research_report"],
-    client: str,
+    clients: list[str],
     title: str,
     sections: list[ReportSection],
     sources: list[ReportSource] | None = None,
 ) -> dict[str, Any]:
     """Make a Word file about one client and send it to the user.
 
-    Call it only when the user wants a file, a Word document or a report, after you
-    collected the facts with get_customer, recent_findings or research_client.
+    Call it ONLY when the user explicitly asks for a Word file, a document or a file. Never
+    for a normal report or brief (those are chat messages). Collect the facts first with
+    get_customer, recent_findings or research_client.
     Write the content yourself from those facts only. Do not paste the file content in
     your answer afterwards; the file is sent automatically.
 
     Args:
         kind: "brief" for a client brief, "research_report" for research results.
-        client: The client name or client id.
+        clients: The client names or ids the file is about (1 to 10). A file about several
+            clients needs ONE section per client: the client name as the heading and that
+            client's content under it.
         title: Title of the document, up to 150 characters.
         sections: 1 to 12 sections. Each has a heading, short paragraphs and bullet points.
         sources: Links used. Only links you got from web tools or recent_findings are accepted.
     """
     deps = ctx.deps
+    if not deps.allow_files:
+        return {"error": NO_FILES}
     sources = sources or []
     title = clean(title)[:150]
     if not title:
@@ -75,16 +82,25 @@ async def build_report(
     if _text_size(sections, title) > MAX_TOTAL_CHARS:
         return {"error": f"The report is too long. Keep it under {MAX_TOTAL_CHARS} characters."}
 
-    customer, error = await resolve_client(deps, client)
-    if customer is None:
-        return error or {"error": "Client not found."}
+    wanted = [clients] if isinstance(clients, str) else list(clients)
+    wanted = [c for c in wanted if c and c.strip()]
+    if not 1 <= len(wanted) <= MAX_CLIENTS:
+        return {"error": f"Name between 1 and {MAX_CLIENTS} clients."}
+    customers = {}
+    for query in wanted:
+        found, error = await resolve_client(deps, query)
+        if found is None:
+            return error or {"error": "Client not found."}
+        customers[found.id] = found  # a client named twice counts once
+    names = [c.name for c in customers.values()]
 
-    # Sources must come from this conversation or from research already saved for the client.
+    # Sources must come from this conversation or from research already saved for a client.
     allowed = {normalize_url(url) for url in deps.seen_urls}
-    allowed |= {
-        normalize_url(url)
-        for url in await research_repo.finding_urls(deps.session, deps.user, customer.id)
-    }
+    for customer_id in customers:
+        allowed |= {
+            normalize_url(url)
+            for url in await research_repo.finding_urls(deps.session, deps.user, customer_id)
+        }
     unknown = [s.url for s in sources if normalize_url(s.url) not in allowed]
     if unknown:
         return {
@@ -101,7 +117,7 @@ async def build_report(
     spec = ReportSpec(
         title=title,
         kind_label=label,
-        client_name=customer.name,
+        client_name=", ".join(names),
         prepared_for=deps.user.full_name,
         day=now.date(),
         sections=sections,
@@ -117,22 +133,35 @@ async def build_report(
         path.unlink(missing_ok=True)
         return {"error": "I could not create the file right now."}
 
-    filename = display_filename(file_kind, customer.name, now.date())
-    record = await files_repo.add_file(
-        deps.session, deps.user, customer.id, file_kind, filename, str(path), size, file_id
+    single = next(iter(customers.values())) if len(customers) == 1 else None
+    filename = display_filename(
+        file_kind, single.name if single else f"{len(names)} clients", now.date()
     )
+    record = await files_repo.add_file(
+        deps.session,
+        deps.user,
+        single.id if single else None,
+        file_kind,
+        filename,
+        str(path),
+        size,
+        file_id,
+    )
+    details: dict[str, Any] = {
+        "file_id": str(record.id),
+        "kind": file_kind,
+        "sections": len(sections),
+        "sources": len(sources),
+    }
+    if len(names) > 1:
+        details["clients"] = names
     await log_action(
         deps.session,
         deps.user,
         "tool.build_report",
-        target_type="customer",
-        target_id=str(customer.id),
-        details={
-            "file_id": str(record.id),
-            "kind": file_kind,
-            "sections": len(sections),
-            "sources": len(sources),
-        },
+        target_type="customer" if single else None,
+        target_id=str(single.id) if single else None,
+        details=details,
     )
     deps.outbox.append(OutgoingFile(path=path, filename=filename, caption=title[:200]))
     return {

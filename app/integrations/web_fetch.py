@@ -1,5 +1,6 @@
 import asyncio
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from urllib.parse import urljoin
 
 import httpx
@@ -13,6 +14,9 @@ HEADERS = {
     "User-Agent": "IntegrityAgent/0.1 (company research assistant)",
     "Accept": "text/html,text/plain;q=0.9",
 }
+_LINK_RE = re.compile(r"<a\s[^>]*?href=[\"']([^\"'#]+)[\"'][^>]*>(.*?)</a>", re.I | re.S)
+_TAG_RE = re.compile(r"<[^>]+>")
+MAX_LINKS = 200
 
 
 class FetchError(Exception):
@@ -25,6 +29,22 @@ class FetchedPage:
     title: str
     text: str
     truncated: bool
+    links: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _links(raw: str, base_url: str) -> list[tuple[str, str]]:
+    """Links of an HTML page as (absolute url, text). Only http(s), without duplicates."""
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for href, inner in _LINK_RE.findall(raw):
+        url = urljoin(base_url, href.strip())
+        if not url.startswith(("http://", "https://")) or url in seen:
+            continue
+        seen.add(url)
+        found.append((url, " ".join(_TAG_RE.sub(" ", inner).split())[:100]))
+        if len(found) >= MAX_LINKS:
+            break
+    return found
 
 
 def _extract(raw: str, content_type: str, max_chars: int) -> tuple[str, str, bool]:
@@ -87,4 +107,5 @@ async def fetch_page(url: str) -> FetchedPage:
     )
     if not text:
         raise FetchError("I could not find readable text on that page")
-    return FetchedPage(url=final_url, title=title, text=text, truncated=truncated)
+    links = _links(raw, final_url) if content_type != "text/plain" else []
+    return FetchedPage(url=final_url, title=title, text=text, truncated=truncated, links=links) 

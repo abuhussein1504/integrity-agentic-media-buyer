@@ -26,6 +26,9 @@ class AgentDeps:
     seen_urls: set[str] = field(default_factory=set)
     research_customer_id: uuid.UUID | None = None
     outbox: list[OutgoingFile] = field(default_factory=list)
+    allow_files: bool = True
+    defer_delivery: bool = False
+    pending_delivery: list[uuid.UUID] = field(default_factory=list)
 
     def audit_target(self) -> dict[str, str | None]:
         """Audit columns for web actions: the client being researched, if any."""

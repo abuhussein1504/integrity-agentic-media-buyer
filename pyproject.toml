@@ -16,6 +16,7 @@ dependencies = [
     "pyyaml>=6.0.4",
     "sqlalchemy[asyncio]>=2.1.9",
     "trafilatura>=2.4.0",
+    "tzdata>=2026.6",
 ]
 
 [dependency-groups]
@@ -45,7 +46,8 @@ filterwarnings = [
 ]
 
 [tool.coverage.run]
-source = ["app"]  # measure every file in app/, not only the files that tests import
+source = ["app"]
+concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
 show_missing = true

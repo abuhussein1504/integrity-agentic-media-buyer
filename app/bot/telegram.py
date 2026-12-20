@@ -1,5 +1,8 @@
+from collections.abc import Callable
+
 from aiogram import Bot, Dispatcher
 from aiogram.types import BotCommand
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.bot.handlers import commands, messages, onboarding
 from app.config import get_settings
@@ -23,19 +26,24 @@ def build_bot() -> Bot:
 
 def build_dispatcher() -> Dispatcher:
     dp = Dispatcher()
-    # Order matters: commands are matched before the general text handler.
     dp.include_router(onboarding.router)
     dp.include_router(commands.router)
     dp.include_router(messages.router)
     return dp
 
 
-async def run_bot() -> None:
+async def run_bot(scheduler_factory: Callable[[Bot], AsyncIOScheduler] | None = None) -> None:
     bot = build_bot()
     dp = build_dispatcher()
+    scheduler: AsyncIOScheduler | None = None
     try:
         await bot.set_my_commands(MENU)
         await bot.delete_webhook(drop_pending_updates=True)
+        if scheduler_factory is not None:
+            scheduler = scheduler_factory(bot)
+            scheduler.start()
         await dp.start_polling(bot)
     finally:
+        if scheduler is not None and scheduler.running:
+            scheduler.shutdown(wait=False)
         await bot.session.close()

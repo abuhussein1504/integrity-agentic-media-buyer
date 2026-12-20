@@ -103,3 +103,20 @@ async def handle_message(
         await session.rollback()
         logger.exception("handle_message failed for user %s", user.id)
         return FAILED
+
+
+async def run_prompt(
+    session: AsyncSession, user: CurrentUser, prompt: str, deps: AgentDeps, history: list | None = None
+) -> str | None:
+    """Run the agent once for a job. No rate limit and no preference extraction.
+
+    Returns the answer, or None when the model failed twice.
+    """
+    result = await _run_agent(build_agent(user.role), prompt, deps, history or [])
+    if result is None:
+        return None
+    usage = result.usage
+    await log_usage(
+        session, user, get_settings().model_name, usage.input_tokens or 0, usage.output_tokens or 0
+    )
+    return result.output

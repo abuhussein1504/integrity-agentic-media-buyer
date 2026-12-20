@@ -4,7 +4,7 @@ from functools import lru_cache
 from pydantic_ai import Agent, RunContext
 
 from app.agent.deps import AgentDeps
-from app.agent.model_provider import build_model
+from app.agent.model_provider import build_model, AGENT_SETTINGS
 from app.agent.personas import build_instructions, load_role
 from app.agent.tool_registry import tools_for_role
 from app.agent.skills import skills_prompt
@@ -18,6 +18,7 @@ def build_agent(role_name: str) -> Agent[AgentDeps, str]:
         deps_type=AgentDeps,
         instructions=build_instructions(role_name),
         tools=tools_for_role(role),
+        model_settings=AGENT_SETTINGS,
     )
 
     @agent.instructions

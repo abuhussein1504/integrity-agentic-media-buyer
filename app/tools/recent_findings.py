@@ -12,7 +12,10 @@ NOT_FOUND = "Client not found, or you do not have access to it."
 
 
 async def recent_findings(
-    ctx: RunContext[AgentDeps], client: str | None = None, days: int = 7
+    ctx: RunContext[AgentDeps],
+    client: str | None = None,
+    days: int = 7,
+    only_new: bool = False,
 ) -> dict[str, Any]:
     """Read research findings that were ALREADY saved, without any web call.
 
@@ -21,6 +24,8 @@ async def recent_findings(
     Args:
         client: Client name or client id. Leave empty for all clients the user can access.
         days: How many past days to look at, from 1 to 90.
+        only_new: True for reports of "what is new": leaves out findings this user was
+            already shown, and remembers the ones returned now.
     """
     deps = ctx.deps
     days = max(1, min(days, 90))
@@ -33,7 +38,9 @@ async def recent_findings(
         if not found:
             return {"error": NOT_FOUND}
         exact = [
-            c for c in found if c.name.lower() == query.lower() or c.external_id.lower() == query.lower()
+            c
+            for c in found
+            if c.name.lower() == query.lower() or c.external_id.lower() == query.lower()
         ]
         chosen = found[0] if len(found) == 1 else (exact[0] if len(exact) == 1 else None)
         if chosen is None:
@@ -44,12 +51,21 @@ async def recent_findings(
         customer_id = chosen.id
         target = {"target_type": "customer", "target_id": str(chosen.id)}
 
-    rows = await research_repo.recent_findings(deps.session, deps.user, customer_id, days)
+    rows = await research_repo.recent_findings(
+        deps.session, deps.user, customer_id, days, only_new=only_new
+    )
+    if only_new:
+        ids = [f.id for f, _ in rows]
+        # A scheduled job marks them itself, after the message was really sent.
+        if deps.defer_delivery:
+            deps.pending_delivery.extend(ids)
+        else:
+            await research_repo.mark_delivered(deps.session, deps.user, ids)
     await log_action(
         deps.session,
         deps.user,
         "tool.recent_findings",
-        details={"days": days, "results": len(rows)},
+        details={"days": days, "results": len(rows)} | ({"only_new": True} if only_new else {}),
         **target,
     )
     return {

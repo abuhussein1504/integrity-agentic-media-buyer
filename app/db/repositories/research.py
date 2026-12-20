@@ -3,8 +3,9 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.db.models import Customer, CustomerAccess, ResearchFinding
+from app.db.models import Customer, CustomerAccess, FindingDelivery, ResearchFinding
 from app.security.identity import CurrentUser
 
 
@@ -32,25 +33,30 @@ async def add_finding(
     return finding
 
 
-async def finding_exists(
+def _same_text(a: str, b: str) -> bool:
+    return " ".join(a.split()).lower() == " ".join(b.split()).lower()
+
+
+async def finding_unchanged(
     session: AsyncSession,
     user: CurrentUser,
     customer_id: uuid.UUID,
     source_url: str,
-    hours: int = 12,
+    summary: str,
 ) -> bool:
-    since = datetime.now(UTC) - timedelta(hours=hours)
+    """True when the newest saved finding for this page says the same as `summary`."""
     stmt = (
-        select(ResearchFinding.id)
+        select(ResearchFinding.summary)
         .where(
             ResearchFinding.tenant_id == user.tenant_id,
             ResearchFinding.customer_id == customer_id,
             ResearchFinding.source_url == source_url,
-            ResearchFinding.created_at > since,
         )
+        .order_by(ResearchFinding.created_at.desc())
         .limit(1)
     )
-    return (await session.execute(stmt)).first() is not None
+    latest = (await session.execute(stmt)).scalar_one_or_none()
+    return latest is not None and _same_text(latest, summary)
 
 
 async def recent_findings(
@@ -59,6 +65,7 @@ async def recent_findings(
     customer_id: uuid.UUID | None = None,
     days: int = 7,
     limit: int = 20,
+    only_new: bool = False,
 ) -> list[tuple[ResearchFinding, str]]:
     """Saved findings from the last days, only for clients the user may access."""
     since = datetime.now(UTC) - timedelta(days=days)
@@ -75,6 +82,9 @@ async def recent_findings(
     )
     if customer_id is not None:
         stmt = stmt.where(ResearchFinding.customer_id == customer_id)
+    if only_new:
+        delivered = select(FindingDelivery.finding_id).where(FindingDelivery.user_id == user.id)
+        stmt = stmt.where(ResearchFinding.id.not_in(delivered))
     if not user.all_customers:
         stmt = stmt.join(CustomerAccess, CustomerAccess.customer_id == Customer.id).where(
             CustomerAccess.user_id == user.id
@@ -90,3 +100,17 @@ async def finding_urls(session: AsyncSession, user: CurrentUser, customer_id: uu
         ResearchFinding.customer_id == customer_id,
     )
     return set((await session.execute(stmt)).scalars())
+
+
+async def mark_delivered(
+    session: AsyncSession, user: CurrentUser, finding_ids: list[uuid.UUID]
+) -> None:
+    """Remember that these findings were shown to this user, so a later report skips them."""
+    if not finding_ids:
+        return
+    stmt = (
+        pg_insert(FindingDelivery)
+        .values([{"user_id": user.id, "finding_id": fid} for fid in finding_ids])
+        .on_conflict_do_nothing()
+    )
+    await session.execute(stmt)
