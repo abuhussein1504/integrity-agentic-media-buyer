@@ -327,7 +327,7 @@ All tables inherit `id` (`UUID` PK) and `created_at` (`DateTime(timezone=True)`)
 |---|---|---|---|
 | `APP_ENV` | No | `dev` | Environment name (`reset_data.py` refuses to run unless `dev`) |
 | `LOG_LEVEL` | No | `INFO` | Python logging level |
-| `DATABASE_URL` | Yes | — | Async PostgreSQL URL (e.g. `postgresql+asyncpg://integrity:integrity@localhost:5432/integrity`) |
+| `DATABASE_URL` | Yes | — | Async PostgreSQL URL (e.g. `postgresql+asyncpg://integrity:integrity@localhost:5433/integrity`) |
 | `TELEGRAM_BOT_TOKEN` | Yes | — | BotFather token for `aiogram` |
 | `MODEL_NAME` | Yes | — | Groq model identifier passed to `GroqModel` |
 | `MODEL_API_KEY` | Yes | — | Groq API key passed to `GroqProvider` |

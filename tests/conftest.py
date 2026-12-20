@@ -1,14 +1,3 @@
-"""Shared test setup.
-
-The database tests use a SEPARATE database (default: integrity_test on the same Postgres
-as development). It is created automatically and its tables are dropped and rebuilt at the
-start of each test run, so it must never be your real database. Every test runs inside a
-transaction that is rolled back, so tests do not affect each other.
-
-Set TEST_DATABASE_URL to use another server. The database name must end with "_test".
-If Postgres is not running, the database tests are skipped with a clear message.
-"""
-
 import asyncio
 import os
 import tempfile
@@ -23,11 +12,9 @@ from sqlalchemy.pool import NullPool
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
-    "postgresql+asyncpg://integrity:integrity@localhost:5432/integrity_test",
+    "postgresql+asyncpg://integrity:integrity@localhost:5433/integrity_test",
 )
 
-# Set BEFORE any app module is imported. Forced on purpose: a real .env must never be used
-# by tests, so tests can never reach the development database or call real services.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["TELEGRAM_BOT_TOKEN"] = "123456:TEST-TOKEN"
 os.environ["MODEL_NAME"] = "test-model"

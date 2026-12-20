@@ -103,13 +103,14 @@ async def seed_finding(session, user, customer, url="https://a.com/1", hours_ago
     )
     finding.created_at = datetime.now(UTC) - timedelta(hours=hours_ago)
     await session.flush()
+    return finding
 
 
 async def test_recent_findings_for_all_my_clients(session):
     tenant = await make_tenant(session)
     sara = await make_user(session, tenant)
     customer = await make_customer(session, tenant, "Nile Foods", assigned_to=[sara])
-    await seed_finding(session, sara, customer)
+    finding = await seed_finding(session, sara, customer)
 
     result = await recent_findings(make_ctx(session, sara))
     assert result["count"] == 1 and result["days"] == 7
@@ -119,7 +120,7 @@ async def test_recent_findings_for_all_my_clients(session):
         "topic": "Nile Foods: news",
         "summary": "Opened a factory",
         "source_url": "https://a.com/1",
-        "saved_on": datetime.now(UTC).date().isoformat(),
+        "saved_on": finding.created_at.date().isoformat(),
     }
     row = (await audit_rows(session, "tool.recent_findings"))[0]
     assert row.target_id is None and row.details == {"days": 7, "results": 1}
