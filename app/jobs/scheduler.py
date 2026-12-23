@@ -6,6 +6,7 @@ from aiogram import Bot
 from apscheduler.schedulers.asyncio import AsyncIOScheduler  # type: ignore[import-untyped]
 from apscheduler.triggers.cron import CronTrigger  # type: ignore[import-untyped]
 
+from app.bot.files import send_file
 from app.bot.formatting import send_formatted
 from app.db.session import SessionLocal
 from app.jobs.runner import prepare_upcoming, run_due_schedules
@@ -15,7 +16,12 @@ logger = logging.getLogger(__name__)
 
 async def tick(bot: Bot) -> None:
     try:
-        await run_due_schedules(SessionLocal, datetime.now(UTC), partial(send_formatted, bot))
+        await run_due_schedules(
+            SessionLocal,
+            datetime.now(UTC),
+            partial(send_formatted, bot),
+            send_file=partial(send_file, bot),
+        )
     except Exception:
         logger.exception("scheduler tick failed")
 

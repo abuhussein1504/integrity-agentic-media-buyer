@@ -35,6 +35,7 @@ async def create_schedule(
     in_minutes: int | None = None,
     timezone: str | None = None,
     clients: list[str] | None = None,
+    as_word: bool = False,
 ) -> dict[str, Any]:
     """Send the user a report in Telegram later. A user can have many schedules.
 
@@ -44,6 +45,8 @@ async def create_schedule(
     Leave `clients` empty for a report on all the user's clients. If the user names one or
     more clients ("about Python and PHP"), give ALL of those names: the report then covers
     only those clients.
+    Set `as_word` to true ONLY when the user asks for the report as a Word file or document:
+    the scheduled report is then sent as a Word file instead of a message.
 
     Args:
         job_type: "daily_report" (every day) or "one_time_report" (once).
@@ -52,6 +55,7 @@ async def create_schedule(
         timezone: Leave empty. The user's saved time zone (default Africa/Cairo) is used, and
             you must never ask the user for it. Only pass it if the user names one right now.
         clients: Optional list of client names or ids, for a report about those clients only.
+        as_word: True only if the user wants the scheduled report as a Word file.
     """
     deps = ctx.deps
     defaults = get_schedule_config()
@@ -75,6 +79,8 @@ async def create_schedule(
         params["client_ids"] = sorted(chosen)
         params["client_names"] = [chosen[i] for i in sorted(chosen)]
 
+    if as_word:
+        params["as_word"] = True
     if job_type == ONCE:
         if (in_minutes is None) == (time is None):
             return {"error": "For a one-time report give either in_minutes or a time, not both."}
@@ -121,6 +127,7 @@ async def create_schedule(
             "time": run_time,
             "timezone": zone_name,
             "clients": params.get("client_names"),
+            "as_word": as_word,
             "created": created,
         },
     )
@@ -136,6 +143,7 @@ async def create_schedule(
         "time": run_time,
         "timezone": zone_name,
         "client": ", ".join(params.get("client_names") or []) or "all clients",
+        "format": "Word file" if as_word else "message",
         "next_run": local.isoformat(timespec="minutes") if local else None,
     }
 
@@ -153,6 +161,7 @@ async def list_schedules(ctx: RunContext[AgentDeps]) -> dict[str, Any]:
             "time": schedule.run_time,
             "timezone": schedule.timezone,
             "client": ", ".join(schedules_repo.client_names_of(schedule)) or "all clients",
+            "format": "Word file" if (schedule.params or {}).get("as_word") else "message",
             "last_run": {"day": run.period_key, "status": run.status} if run else None,
         }
         run_at = schedules_repo.run_at_of(schedule)

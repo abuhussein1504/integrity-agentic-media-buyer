@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import JobRun, Schedule
+from app.jobs.timing import RESEARCH
 from app.security.identity import CurrentUser
 
 MAX_ACTIVE_PER_USER = 10
@@ -35,10 +36,15 @@ def client_names_of(schedule: Schedule) -> list[str]:
 
 
 async def count_active(session: AsyncSession, user: CurrentUser) -> int:
-    stmt = select(func.count()).select_from(Schedule).where(
-        Schedule.user_id == user.id,
-        Schedule.tenant_id == user.tenant_id,
-        Schedule.is_active.is_(True),
+    stmt = (
+        select(func.count())
+        .select_from(Schedule)
+        .where(
+            Schedule.user_id == user.id,
+            Schedule.tenant_id == user.tenant_id,
+            Schedule.is_active.is_(True),
+            Schedule.kind != RESEARCH,
+        )
     )
     return int((await session.execute(stmt)).scalar_one())
 
@@ -65,7 +71,9 @@ async def create_schedule(
         Schedule.is_active.is_(True),
     )
     for existing in (await session.execute(stmt)).scalars():
-        same_client = _client_ids(existing.params) == _client_ids(params)
+        same_client = _client_ids(existing.params) == _client_ids(params) and bool(
+            (existing.params or {}).get("as_word")
+        ) == bool(params.get("as_word"))
         same_moment = (existing.params or {}).get("run_at") == params.get("run_at")
         if same_client and same_moment:
             return existing, False
@@ -93,6 +101,7 @@ async def list_user_schedules(
             Schedule.user_id == user.id,
             Schedule.tenant_id == user.tenant_id,
             Schedule.is_active.is_(True),
+            Schedule.kind != RESEARCH,
         )
         .order_by(Schedule.created_at)
         .limit(limit)
@@ -187,7 +196,9 @@ async def fail_stale_runs(session: AsyncSession, started_before: datetime) -> in
     result = await session.execute(
         update(JobRun)
         .where(JobRun.status == "running", JobRun.created_at < started_before)
-        .values(status="failed", error="interrupted (the app stopped)", finished_at=datetime.now(UTC))
+        .values(
+            status="failed", error="interrupted (the app stopped)", finished_at=datetime.now(UTC)
+        )
     )
     return result.rowcount or 0  # type: ignore[attr-defined]
 
@@ -212,9 +223,7 @@ async def prep_status(session: AsyncSession, schedule_id: uuid.UUID, period: str
     return status
 
 
-def save_prepared(
-    schedule: Schedule, period: str, text: str, finding_ids: list[uuid.UUID]
-) -> None:
+def save_prepared(schedule: Schedule, period: str, text: str, finding_ids: list[uuid.UUID]) -> None:
     """Keep a finished report on the schedule until its time comes."""
     schedule.params = {
         **(schedule.params or {}),
@@ -238,4 +247,15 @@ def prepared_for(schedule: Schedule, period: str) -> tuple[str, list[uuid.UUID]]
 
 def clear_prepared(schedule: Schedule) -> None:
     if "prepared" in (schedule.params or {}):
-        schedule.params = {k: v for k, v in schedule.params.items() if k != "prepared"} 
+        schedule.params = {k: v for k, v in schedule.params.items() if k != "prepared"}
+
+
+async def active_research(session: AsyncSession, user: CurrentUser) -> Schedule | None:
+    """The user's background research job that is still running, if any."""
+    stmt = select(Schedule).where(
+        Schedule.user_id == user.id,
+        Schedule.tenant_id == user.tenant_id,
+        Schedule.kind == RESEARCH,
+        Schedule.is_active.is_(True),
+    )
+    return (await session.execute(stmt)).scalars().first()
