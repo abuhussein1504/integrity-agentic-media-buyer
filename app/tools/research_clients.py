@@ -1,9 +1,13 @@
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic_ai import RunContext
 
 from app.agent.deps import AgentDeps
 from app.db.repositories import customers as customers_repo
+from app.db.repositories import schedules as schedules_repo
+from app.db.repositories.audit import log_action
+from app.jobs.timing import RESEARCH
 from app.tools.research_client import WEB_LIMIT, research_customer
 from app.tools.resolve import resolve_client
 
@@ -16,10 +20,11 @@ async def research_clients(
 ) -> dict[str, Any]:
     """Research the latest public updates of SEVERAL clients (or all of them) in one go.
 
-    Use it when the user wants a search, news or a report about many clients. It researches
-    up to 3 clients per call, saves what it finds, and tells you which clients are still
-    waiting. If some are waiting, call it again with exactly those names. Then read the results
-    with recent_findings. Always tell the user which clients were covered and which were not.
+    Use it when the user wants a search, news or information about many clients ("search all my
+    clients"). Up to 3 clients are researched right away. For more, it starts a background job:
+    the clients are researched one after another within the hourly web limit, and the user gets
+    a Telegram message when it is finished. Never call it again to "continue": the job
+    continues alone. Always tell the user which clients are covered now and which are queued.
 
     Args:
         clients: Client names or ids. Leave empty for all the user's clients.
@@ -43,6 +48,9 @@ async def research_clients(
 
     with_links = [c for c in customers if any((c.web_links or {}).values())]
     no_links = [c.name for c in customers if c not in with_links]
+
+    if len(with_links) > BATCH:
+        return await _start_background(deps, with_links, no_links, not_found, focus)
 
     researched: list[dict[str, Any]] = []
     waiting = list(with_links)
@@ -69,9 +77,59 @@ async def research_clients(
         "not_found": not_found,
         "web_limit_reached": limit_reached,
         "note": (
-            "Read the results with recent_findings. If still_waiting is not empty, call "
-            "research_clients again with exactly those names (or tell the user the hourly web "
-            "limit stopped it). In your answer, list which clients were covered and which were "
-            "not. Never present a partial result as complete."
+            "Read the results with recent_findings or client_brief. If still_waiting is not "
+            "empty, the hourly web limit stopped it: tell the user which clients are waiting "
+            "and to ask again later. In your answer, list which clients were covered and which "
+            "were not. Never present a partial result as complete."
+        ),
+    }
+
+
+async def _start_background(
+    deps: AgentDeps,
+    with_links: list[Any],
+    no_links: list[str],
+    not_found: list[dict[str, str]],
+    focus: str | None,
+) -> dict[str, Any]:
+    running = await schedules_repo.active_research(deps.session, deps.user)
+    if running is not None:
+        left = len((running.params or {}).get("pending") or [])
+        return {
+            "already_running": True,
+            "clients_left": left,
+            "note": "A research job is already running. Tell the user it is running in the "
+            f"background ({left} clients left) and that they will get a message when it ends.",
+        }
+    start = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    params: dict[str, Any] = {
+        "run_at": start.isoformat(),
+        "pending": [str(c.id) for c in sorted(with_links, key=lambda c: c.name.lower())],
+        "done": [],
+        "no_links": no_links,
+        "focus": (focus or "").strip()[:100] or None,
+        "attempt": 0,
+    }
+    schedule, _ = await schedules_repo.create_schedule(
+        deps.session, deps.user, RESEARCH, start.strftime("%H:%M"), "UTC", params
+    )
+    await log_action(
+        deps.session,
+        deps.user,
+        "tool.research_clients",
+        target_type="schedule",
+        target_id=str(schedule.id),
+        details={"background": True, "clients": len(with_links)},
+    )
+    return {
+        "started_in_background": True,
+        "clients_queued": [c.name for c in with_links],
+        "no_links_saved": no_links,
+        "not_found": not_found,
+        "note": (
+            "Tell the user: the research runs in the background, client by client, within the "
+            "hourly web limit (it can take a few hours for many clients), and they get a "
+            "message when it is finished. List the queued clients and the ones without links. "
+            "Do not call this tool again."
         ),
     }

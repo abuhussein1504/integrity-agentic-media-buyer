@@ -8,6 +8,7 @@ from pydantic_ai import RunContext
 from app.agent.deps import AgentDeps
 from app.db.models import Customer
 from app.db.repositories import customers as customers_repo
+from app.db.repositories import profiles as profiles_repo
 from app.db.repositories import research as research_repo
 from app.db.repositories.audit import log_action
 from app.integrations.search_provider import SearchError, search
@@ -107,6 +108,21 @@ def is_real_update(source: Source) -> bool:
         return False
     start = f"{source.get('title') or ''} {(source.get('_excerpt') or '')[:300]}".lower()
     return not any(marker in start for marker in FAILED_PAGE_MARKERS)
+
+
+def _about(sources: list[Source]) -> str | None:
+    """A short description of the client taken from the start of its own home page."""
+    for source in sources:
+        if source["kind"] != "client_website_page":
+            continue
+        title = (source.get("title") or "").strip()
+        body = " ".join((source.get("_excerpt") or "").split())[:300]
+        if len(body) == 300:
+            body = body.rsplit(" ", 1)[0] + "..."
+        if title and not body.lower().startswith(title.lower()):
+            body = f"{title}. {body}".strip()
+        return body or None
+    return None
 
 
 def _source_from_page(page: Any, text_chars: int) -> Source:
@@ -281,6 +297,15 @@ async def research_customer(
             seen.add(key)
             deps.seen_urls.add(key)
             sources.append(source)
+
+    if links:  # remember what we learned about the client, even when nothing is new
+        await profiles_repo.upsert_profile(
+            deps.session,
+            deps.user,
+            customer.id,
+            _about(sources),
+            [{"url": s["url"][:2000], "title": (s.get("title") or "")[:200]} for s in sources[:5]],
+        )
 
     # Save what was found, with the client and the user.
     saved = 0

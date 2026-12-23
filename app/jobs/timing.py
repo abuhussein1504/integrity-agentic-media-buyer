@@ -6,6 +6,8 @@ TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 DAILY = "daily_report"
 ONCE = "one_time_report"
 ONCE_PERIOD = "once"
+RESEARCH = "research_job"  # background research of many clients (not a report)
+PREPARABLE = (DAILY, ONCE)  # reports can be written a few minutes before their time
 
 
 def normalize_time(text: str) -> str | None:
