@@ -1,5 +1,3 @@
-"""The scheduler end to end: due schedules, the daily report job, retries, safety."""
-
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -364,11 +362,11 @@ async def test_a_crash_outside_the_job_is_logged_and_the_loop_continues(
     real = job_runner._run_one
     seen: list[Any] = []
 
-    async def flaky_run_one(factory, schedule_id, period, send, handlers):
+    async def flaky_run_one(factory, schedule_id, period, send, handlers, send_file=None):
         seen.append(schedule_id)
         if len(seen) == 1:
             raise RuntimeError("db hiccup")
-        return await real(factory, schedule_id, period, send, handlers)
+        return await real(factory, schedule_id, period, send, handlers, send_file)
 
     monkeypatch.setattr(job_runner, "_run_one", flaky_run_one)
     with caplog.at_level(logging.ERROR):
@@ -717,8 +715,8 @@ async def test_report_fails_when_the_owner_lost_access_to_the_client(session, mo
 async def test_tick_runs_due_schedules_with_the_telegram_sender(monkeypatch):
     captured: dict[str, Any] = {}
 
-    async def fake_run(factory, now, send, handlers=None):
-        captured.update(factory=factory, now=now, send=send)
+    async def fake_run(factory, now, send, handlers=None, send_file=None):
+        captured.update(factory=factory, now=now, send=send, send_file=send_file)
         return []
 
     monkeypatch.setattr(scheduler, "run_due_schedules", fake_run)
@@ -727,6 +725,7 @@ async def test_tick_runs_due_schedules_with_the_telegram_sender(monkeypatch):
     await scheduler.tick(cast(Bot, bot))
     assert captured["factory"] is scheduler.SessionLocal
     assert captured["now"].tzinfo is not None
+    assert captured["send_file"] is not None
     await captured["send"](42, "hello")
     bot.send_message.assert_awaited()
 
@@ -757,12 +756,16 @@ async def test_send_formatted_sends_html_and_falls_back_to_plain_text():
     await formatting.send_formatted(cast(Bot, bot), 5, "**bold** text")
     call = bot.send_message.await_args
     assert call is not None
-    assert call.args[0] == 5 and "<b>bold</b>" in call.args[1] and call.kwargs["parse_mode"] == "HTML"
+    assert (
+        call.args[0] == 5 and "<b>bold</b>" in call.args[1] and call.kwargs["parse_mode"] == "HTML"
+    )
 
     bot = SimpleNamespace(
         send_message=AsyncMock(
             side_effect=[
-                TelegramBadRequest(method=SendMessage(chat_id=5, text="text <b"), message="bad html"),
+                TelegramBadRequest(
+                    method=SendMessage(chat_id=5, text="text <b"), message="bad html"
+                ),
                 None,
             ]
         )

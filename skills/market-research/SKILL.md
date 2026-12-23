@@ -25,10 +25,10 @@ description: Research the latest public updates about one of our clients and rep
    kind="research_report", the client name, a title, sections (findings, ideas), and sources
    (only links that research_client returned). Say in one sentence that the file is attached.
 9. If nothing new was found, say so plainly. Never invent updates.
-10. Several clients, or "all my clients": call research_clients (it researches up to 3 clients
-    per call and tells you who is still waiting; call it again with those names). Then read
-    the results with recent_findings. Write one block per client, each starting with the
-    client name and a colon on its own line. For a Word file call build_report ONCE with all the
-    names in `clients` and one section per client. Always say which clients were covered and
-    which were not (no links saved, hourly web limit reached). Never present a partial result
-    as complete.
+10. Several clients, or "all my clients": call research_clients ONCE. Up to 3 clients are
+    researched right away. For more, it starts a background job: the clients are researched
+    one after another within the hourly web limit and the user gets a message when it is
+    finished. Never call it again to continue. Tell the user which clients were covered now,
+    which are queued, and which have no links saved. For the results, use client_brief (one
+    block per client, client name and a colon on its own line). For a Word file use
+    report_to_word. Never present a partial result as complete.

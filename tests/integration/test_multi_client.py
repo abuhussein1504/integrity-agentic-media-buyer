@@ -1,5 +1,3 @@
-"""Several clients: schedules, Word files, batch research, and low-quality results."""
-
 import uuid
 
 import pytest
@@ -222,20 +220,16 @@ def reports_not_found():
 # ---- research_clients ---------------------------------------------------------------------
 
 
-async def test_research_clients_does_a_batch_then_says_who_is_waiting(session, monkeypatch):
-    _tenant, sara, customers = await clients_setup(session, ("A Co", "B Co", "C Co", "D Co"))
+async def test_research_clients_researches_up_to_three_clients_right_away(session, monkeypatch):
+    _tenant, sara, customers = await clients_setup(session, ("A Co", "B Co", "C Co"))
     web = FakeWeb(monkeypatch)
     ctx = make_ctx(session, sara)
-    first = await rcs.research_clients(ctx)
-    assert [r["client"] for r in first["researched"]] == ["A Co", "B Co", "C Co"]
-    assert first["still_waiting"] == ["D Co"] and not first["web_limit_reached"]
-    assert "never present a partial result as complete" in first["note"].lower()
+    result = await rcs.research_clients(ctx)
+    assert [r["client"] for r in result["researched"]] == ["A Co", "B Co", "C Co"]
+    assert result["still_waiting"] == [] and not result["web_limit_reached"]
+    assert "never present a partial result as complete" in result["note"].lower()
     assert ctx.deps.research_customer_id is None
-    assert len(web.fetched) == 3 and all("sources" not in r for r in first["researched"])
-
-    second = await rcs.research_clients(ctx, clients=first["still_waiting"])
-    assert [r["client"] for r in second["researched"]] == ["D Co"]
-    assert second["still_waiting"] == []
+    assert len(web.fetched) == 3 and all("sources" not in r for r in result["researched"])
     assert customers
 
 
