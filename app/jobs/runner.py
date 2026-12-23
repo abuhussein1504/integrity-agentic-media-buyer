@@ -6,22 +6,46 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agent.deps import AgentDeps, OutgoingFile
+from app.agent.personas import load_role
 from app.db.models import Schedule
 from app.db.repositories import research as research_repo
+from app.db.repositories import saved_reports as saved_repo
 from app.db.repositories import schedules as schedules_repo
 from app.db.repositories import users as users_repo
+from app.documents.from_text import headings_of
 from app.jobs.config import get_schedule_config
 from app.jobs.daily_report import ReportResult, build_daily_report
-from app.jobs.timing import DAILY, ONCE, ONCE_PERIOD, due_period, once_status
+from app.jobs.research_job import run_research_job
+from app.jobs.timing import (
+    DAILY,
+    ONCE,
+    ONCE_PERIOD,
+    PREPARABLE,
+    RESEARCH,
+    due_period,
+    once_status,
+)
 from app.security.identity import CurrentUser
+from app.tools.report_to_word import convert_text
 
 logger = logging.getLogger(__name__)
 
 Sender = Callable[[int, str], Awaitable[None]]
+FileSender = Callable[[int, OutgoingFile], Awaitable[None]]
 Handler = Callable[[AsyncSession, CurrentUser, Schedule], Awaitable[ReportResult | str]]
 
-HANDLERS: dict[str, Handler] = {DAILY: build_daily_report, ONCE: build_daily_report}
+HANDLERS: dict[str, Handler] = {
+    DAILY: build_daily_report,
+    ONCE: build_daily_report,
+    RESEARCH: run_research_job,
+}
 STALE_AFTER = timedelta(minutes=30)
+RESEARCH_CATCHUP_MINUTES = 6 * 60  # a research job may start late, but not days late
+WORD_FAILED = "I could not make the Word file, so here is the report as a message:\n\n"
+RESEARCH_FAILED = (
+    "The research of your clients stopped because of an error. Ask me to research them again."
+)
 
 
 @dataclass(frozen=True)
@@ -38,12 +62,16 @@ MISSED = "missed"
 def _period_if_due(schedule: Schedule, now: datetime, catchup_minutes: int) -> str | None:
     """The period key if the schedule must run at `now`, MISSED for a one-time task that is
     too late to run, otherwise None."""
-    if schedule.kind == ONCE:
+    if schedule.kind in (ONCE, RESEARCH):
         run_at = schedules_repo.run_at_of(schedule)
         if run_at is None:
             return MISSED  # broken row: switch it off
-        state = once_status(run_at, now, catchup_minutes)
-        return ONCE_PERIOD if state == "due" else (MISSED if state == "missed" else None)
+        research = schedule.kind == RESEARCH
+        state = once_status(run_at, now, RESEARCH_CATCHUP_MINUTES if research else catchup_minutes)
+        if state != "due":
+            return MISSED if state == "missed" else None
+        # A research job runs again and again until all clients are done: one period per try.
+        return f"research-{(schedule.params or {}).get('attempt', 0)}" if research else ONCE_PERIOD
     return due_period(
         schedule.run_time,
         schedule.timezone,
@@ -63,6 +91,43 @@ def _unpack(result: ReportResult | str) -> tuple[str, list[uuid.UUID]]:
     return result.text, list(result.finding_ids)
 
 
+async def _deliver(
+    session: AsyncSession,
+    owner: CurrentUser,
+    chat_id: int,
+    schedule_id: uuid.UUID,
+    kind: str,
+    as_word: bool,
+    text: str,
+    send: Sender,
+    send_file: FileSender | None,
+) -> None:
+    """Send the report as a message, or as a Word file when the schedule asks for one."""
+    wants_word = as_word and kind in PREPARABLE
+    sent = False
+    if wants_word and send_file is not None:
+        deps = AgentDeps(session=session, user=owner, role=load_role(owner.role))
+        try:
+            made = await convert_text(deps, "report", "Client report", text)
+            if made.get("created"):
+                for file in deps.outbox:
+                    await send_file(chat_id, file)
+                sent = True
+        except Exception:
+            logger.exception("could not send the Word file of schedule %s", schedule_id)
+    if not sent:
+        await send(chat_id, (WORD_FAILED if wants_word else "") + text)
+    if kind in PREPARABLE and headings_of(text):
+        try:  # keep what the user was shown, so "give me this report in Word" works later
+            await saved_repo.save_report(
+                session, owner, "report", "Client report", text, headings_of(text)
+            )
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            logger.exception("could not save the report of schedule %s", schedule_id)
+
+
 # ---- sending (at the schedule's time) ------------------------------------------------------
 
 
@@ -71,6 +136,7 @@ async def run_due_schedules(
     now: datetime,
     send: Sender,
     handlers: dict[str, Handler] | None = None,
+    send_file: FileSender | None = None,
 ) -> list[RunOutcome]:
     """Send every schedule that is due at `now`. Called once a minute, at the start of it."""
     handlers = HANDLERS if handlers is None else handlers
@@ -90,7 +156,9 @@ async def run_due_schedules(
     outcomes = []
     for schedule_id, period in due:  # one after another: the model and the web are rate limited
         try:
-            outcomes.append(await _run_one(session_factory, schedule_id, period, send, handlers))
+            outcomes.append(
+                await _run_one(session_factory, schedule_id, period, send, handlers, send_file)
+            )
         except Exception:
             logger.exception("job %s (%s) crashed", schedule_id, period)
     return outcomes
@@ -102,6 +170,7 @@ async def _run_one(
     period: str,
     send: Sender,
     handlers: dict[str, Handler],
+    send_file: FileSender | None = None,
 ) -> RunOutcome:
     config = get_schedule_config()
     async with session_factory() as session:
@@ -113,13 +182,16 @@ async def _run_one(
         if run_id is None:
             return RunOutcome(schedule_id, period, "skipped")
 
-        status, error, chat_id, kind, is_once = "failed", None, None, "report", False
+        status, error, chat_id, kind, is_research = "failed", None, None, "report", False
+        schedule_kind, as_word = "", False
         try:
             schedule = await session.get(Schedule, schedule_id)
             if schedule is None:
                 raise LookupError("the schedule no longer exists")
             kind = schedule.kind.replace("_", " ")
-            is_once = schedule.kind == ONCE
+            is_research = schedule.kind == RESEARCH
+            schedule_kind = schedule.kind  # read now: a rollback below expires the row
+            as_word = bool((schedule.params or {}).get("as_word"))
             owner = await users_repo.get_current_user_by_id(session, schedule.user_id)
             if owner is None:
                 await schedules_repo.deactivate_schedule(session, schedule_id)
@@ -148,7 +220,18 @@ async def _run_one(
                         error = _short(exc)
                         logger.warning("job %s attempt %s failed: %s", schedule_id, attempt, error)
             if text is not None:
-                await send(chat_id, text)
+                if text:
+                    await _deliver(
+                        session,
+                        owner,
+                        chat_id,
+                        schedule_id,
+                        schedule_kind,
+                        as_word,
+                        text,
+                        send,
+                        send_file,
+                    )
                 status, error = "done", None
                 try:  # only now are the findings "shown": a failed send loses nothing
                     await research_repo.mark_delivered(session, owner, finding_ids)
@@ -165,13 +248,21 @@ async def _run_one(
         current = await session.get(Schedule, schedule_id)
         if current is not None:
             schedules_repo.clear_prepared(current)
-        if is_once:  # a one-time task never runs again, whether it worked or not
+        if is_research:  # it comes back until every client is done, or it failed
+            finished = (
+                status == "failed" or current is None or not (current.params or {}).get("pending")
+            )
+        else:  # a one-time task never runs again, whether it worked or not
+            finished = current is not None and current.kind == ONCE
+        if finished:
             await schedules_repo.deactivate_schedule(session, schedule_id)
         await session.commit()
 
     if status == "failed" and chat_id is not None:
         notice = (
-            f"I could not prepare your {kind} today. I will try again at the next scheduled time."
+            RESEARCH_FAILED
+            if is_research
+            else f"I could not prepare your {kind} today. I will try again at the next scheduled time."
         )
         try:
             await send(chat_id, notice)
@@ -196,6 +287,8 @@ async def prepare_upcoming(
     async with session_factory() as session:
         todo = []
         for schedule in await schedules_repo.active_schedules(session):
+            if schedule.kind == RESEARCH:
+                continue  # nothing to write ahead
             if _period_if_due(schedule, now, config.catchup_minutes) is not None:
                 continue  # due right now: the sending job takes it
             period = _period_if_due(schedule, soon, config.catchup_minutes)

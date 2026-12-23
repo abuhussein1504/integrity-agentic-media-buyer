@@ -56,6 +56,8 @@ async def recent_findings(
     )
     if only_new:
         ids = [f.id for f, _ in rows]
+        if rows:
+            deps.save_reply_as = "report"  # the answer is a report: keep it for "give it in Word"
         # A scheduled job marks them itself, after the message was really sent.
         if deps.defer_delivery:
             deps.pending_delivery.extend(ids)

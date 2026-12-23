@@ -8,7 +8,9 @@ from app.agent.core import build_agent
 from app.agent.deps import AgentDeps, OutgoingFile
 from app.agent.personas import load_role
 from app.config import get_settings
+from app.documents.from_text import headings_of
 from app.db.repositories import chat, memory
+from app.db.repositories import saved_reports as saved_repo
 from app.db.repositories.audit import log_action, log_usage
 from app.limits import get_limits
 from app.memory.preferences import extract_preferences
@@ -75,9 +77,7 @@ async def handle_message(
         for update in updates:
             await memory.set_memory(session, user.id, update.category, update.value)
             memories[update.category] = update.value
-            await log_action(
-                session, user, "memory.saved", details={"category": update.category}
-            )
+            await log_action(session, user, "memory.saved", details={"category": update.category})
         if pref_in or pref_out:
             await log_usage(session, user, model_name, pref_in, pref_out)
 
@@ -89,6 +89,10 @@ async def handle_message(
             await session.rollback()
             return FAILED
         answer = result.output
+        if deps.save_reply_as and (names := headings_of(answer)):
+            await saved_repo.save_report(
+                session, user, deps.save_reply_as, "Client report", answer, names
+            )
 
         await chat.add_message(session, conversation, "user", text, started)
         await chat.add_message(session, conversation, "assistant", answer, datetime.now(UTC))
@@ -106,7 +110,11 @@ async def handle_message(
 
 
 async def run_prompt(
-    session: AsyncSession, user: CurrentUser, prompt: str, deps: AgentDeps, history: list | None = None
+    session: AsyncSession,
+    user: CurrentUser,
+    prompt: str,
+    deps: AgentDeps,
+    history: list | None = None,
 ) -> str | None:
     """Run the agent once for a job. No rate limit and no preference extraction.
 

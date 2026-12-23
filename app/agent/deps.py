@@ -29,6 +29,7 @@ class AgentDeps:
     allow_files: bool = True
     defer_delivery: bool = False
     pending_delivery: list[uuid.UUID] = field(default_factory=list)
+    save_reply_as: str | None = None  # "report": keep this answer so it can become a Word file
 
     def audit_target(self) -> dict[str, str | None]:
         """Audit columns for web actions: the client being researched, if any."""

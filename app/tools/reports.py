@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic_ai import RunContext
 
 from app.agent.deps import AgentDeps, OutgoingFile
+from app.db.models import Customer
 from app.db.repositories import files as files_repo
 from app.db.repositories import research as research_repo
 from app.db.repositories.audit import log_action
@@ -31,6 +32,7 @@ REPORT_LIMIT = "The hourly report limit was reached. Please try again later."
 KINDS = {
     "brief": ("Client brief", "client_brief"),
     "research_report": ("Research report", "research_report"),
+    "report": ("Client report", "client_report"),  # made from a saved report, not by the model
 }
 
 
@@ -92,7 +94,6 @@ async def build_report(
         if found is None:
             return error or {"error": "Client not found."}
         customers[found.id] = found  # a client named twice counts once
-    names = [c.name for c in customers.values()]
 
     # Sources must come from this conversation or from research already saved for a client.
     allowed = {normalize_url(url) for url in deps.seen_urls}
@@ -109,6 +110,22 @@ async def build_report(
             "sources_not_found": unknown,
         }
 
+    return await make_word_file(deps, kind, list(customers.values()), title, sections, sources)
+
+
+async def make_word_file(
+    deps: AgentDeps,
+    kind: str,
+    customers: list[Customer],
+    title: str,
+    sections: list[ReportSection],
+    sources: list[ReportSource] | None = None,
+    extra_details: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Write the Word file, record it and queue it for sending. The caller already checked
+    that the user may see these clients and that the content is acceptable."""
+    sources = sources or []
+    names = [c.name for c in customers]
     if not report_limiter.allow(str(deps.user.id)):
         return {"error": REPORT_LIMIT}
 
@@ -133,7 +150,7 @@ async def build_report(
         path.unlink(missing_ok=True)
         return {"error": "I could not create the file right now."}
 
-    single = next(iter(customers.values())) if len(customers) == 1 else None
+    single = customers[0] if len(customers) == 1 else None
     filename = display_filename(
         file_kind, single.name if single else f"{len(names)} clients", now.date()
     )
@@ -155,6 +172,7 @@ async def build_report(
     }
     if len(names) > 1:
         details["clients"] = names
+    details.update(extra_details or {})
     await log_action(
         deps.session,
         deps.user,
@@ -168,6 +186,7 @@ async def build_report(
         "created": True,
         "file_id": str(record.id),
         "filename": filename,
+        "covers": names,
         "note": "The file is sent to the user automatically after your answer. "
         "Say so in one sentence and add a short summary. Do not paste the whole content.",
     }

@@ -11,6 +11,8 @@ tools:
   - save_finding
   - load_skill
   - build_report
+  - client_brief
+  - report_to_word
   - create_schedule
   - list_schedules
   - stop_schedule
