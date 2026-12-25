@@ -212,6 +212,11 @@ async def _run_one(
             else:
                 for attempt in range(1, config.job_attempts + 1):
                     try:
+                        if attempt > 1:  # the rollback of the failed attempt expired the row
+                            fresh = await session.get(Schedule, schedule_id, populate_existing=True)
+                            if fresh is None:
+                                raise LookupError("the schedule no longer exists")
+                            schedule = fresh
                         text, finding_ids = _unpack(await handler(session, owner, schedule))
                         await session.commit()
                         break

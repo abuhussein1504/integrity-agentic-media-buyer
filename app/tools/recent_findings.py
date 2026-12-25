@@ -7,6 +7,8 @@ from app.db.repositories import customers as customers_repo
 from app.db.repositories import research as research_repo
 from app.db.repositories.audit import log_action
 from app.security.guards import UNTRUSTED_NOTE
+from app.tools.named import client_named
+from app.tools.report_text import SUMMARY_CHARS, compact, finding_ids, shorten
 
 NOT_FOUND = "Client not found, or you do not have access to it."
 
@@ -30,6 +32,8 @@ async def recent_findings(
     deps = ctx.deps
     days = max(1, min(days, 90))
 
+    if client and not client_named(deps, client):
+        client = None
     customer_id = None
     target: dict[str, str | None] = {"target_type": None, "target_id": None}
     if client and client.strip():
@@ -52,13 +56,14 @@ async def recent_findings(
         target = {"target_type": "customer", "target_id": str(chosen.id)}
 
     rows = await research_repo.recent_findings(
-        deps.session, deps.user, customer_id, days, only_new=only_new
+        deps.session, deps.user, customer_id, days, limit=80, only_new=only_new
     )
+    groups = compact(rows, per_client=5 if customer_id else 3)
+    shown = [(f, name) for name, found in groups for f in found]
     if only_new:
-        ids = [f.id for f, _ in rows]
-        if rows:
-            deps.save_reply_as = "report"  # the answer is a report: keep it for "give it in Word"
-        # A scheduled job marks them itself, after the message was really sent.
+        ids = finding_ids(groups)
+        if shown:
+            deps.save_reply_as = "report"
         if deps.defer_delivery:
             deps.pending_delivery.extend(ids)
         else:
@@ -67,21 +72,21 @@ async def recent_findings(
         deps.session,
         deps.user,
         "tool.recent_findings",
-        details={"days": days, "results": len(rows)} | ({"only_new": True} if only_new else {}),
+        details={"days": days, "results": len(shown)} | ({"only_new": True} if only_new else {}),
         **target,
     )
     return {
         "note": UNTRUSTED_NOTE,
         "days": days,
-        "count": len(rows),
+        "count": len(shown),
         "findings": [
             {
                 "client": name,
                 "topic": f.topic,
-                "summary": f.summary,
+                "summary": shorten(f.summary, SUMMARY_CHARS),
                 "source_url": f.source_url,
                 "saved_on": f.created_at.date().isoformat(),
             }
-            for f, name in rows
+            for f, name in shown
         ],
     }

@@ -436,7 +436,8 @@ async def test_daily_report_refreshes_research_then_answers_and_keeps_the_chat(
         f.customer_id == customer.id and f.created_by_user_id == user.id for f in findings
     )
     contents = [m.content for m in (await session.execute(select(Message))).scalars()]
-    assert daily_report.PROMPT in contents and REPORT in contents
+    assert "Send me my report." in contents and REPORT in contents
+    assert daily_report.PROMPT not in contents  # the job prompt is not kept in the chat
     actions = {a.action: a for a in (await session.execute(select(AuditLog))).scalars()}
     assert actions["job.daily_report"].target_id == str(schedule.id)
     assert actions["job.daily_report"].details == {"clients_researched": 1, "kind": "daily_report"}
@@ -531,12 +532,12 @@ async def _async_value(value):
     return value
 
 
-async def test_agent_failure_raises_and_leaves_no_chat_messages(session, monkeypatch):
+async def test_agent_failure_sends_the_plain_report_written_by_code(session, monkeypatch):
     user, _, _web, schedule = await report_setup(session, monkeypatch)
     use_model(monkeypatch)  # a model with no answers: every run fails
-    with pytest.raises(daily_report.ReportFailed):
-        await daily_report.build_daily_report(session, user, schedule)
-    assert (await session.execute(select(Message))).first() is None
+    result = await daily_report.build_daily_report(session, user, schedule)
+    assert "Nile Foods:" in result.text and result.text.endswith("seen before.")
+    assert result.finding_ids  # only these are marked as shown
 
 
 async def test_full_run_through_the_scheduler_sends_the_report_in_telegram(session, monkeypatch):

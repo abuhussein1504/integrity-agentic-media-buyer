@@ -1,5 +1,3 @@
-"""Schedule repository, the three tools, and who can touch whose schedule."""
-
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -211,8 +209,10 @@ async def test_one_time_report_needs_exactly_one_of_minutes_or_time(session):
     assert "error" in await tools.create_schedule(ctx, job_type=once, in_minutes=0)
     assert "error" in await tools.create_schedule(ctx, job_type=once, in_minutes=10081)
     assert "error" in await tools.create_schedule(ctx, job_type=once, time="99:00")
-    assert "error" in await tools.create_schedule(ctx, in_minutes=5)  # daily has no minutes
     assert (await session.execute(select(Schedule))).first() is None
+    # "in 5 minutes" with the wrong job type is fixed by code, never shown as an error
+    made = await tools.create_schedule(ctx, in_minutes=5)
+    assert made["created"] and made["job_type"] == "one_time_report"
 
 
 async def test_a_user_cannot_have_more_than_the_limit(session):

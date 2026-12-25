@@ -1,11 +1,13 @@
 ---
 name: daily-report
-description: Summarize what is new for the user's clients since their last report, from saved research.
+description: Any request for a report, a report in N minutes or a scheduled report - what is new for the user's clients since the last report.
 ---
 
 # Daily report
 
-0. Which clients: "a report", "a report about my clients", "all of them" or no client named
+0. "A report" is always this report. Never ask what kind of report. Every message stands
+   alone: use clients from earlier messages only if the user names them again now.
+   Which clients: "a report", "a report about my clients", "all of them" or no client named
    means ALL the user's clients. Never ask which clients, and never give a report about one
    client unless the user named that client.
 1. Call recent_findings with days=7, only_new=true and no client (or the client the user

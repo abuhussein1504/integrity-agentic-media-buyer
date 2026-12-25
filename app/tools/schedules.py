@@ -10,12 +10,13 @@ from app.db.repositories import schedules as schedules_repo
 from app.db.repositories.audit import log_action
 from app.jobs.config import get_schedule_config
 from app.jobs.timing import ONCE, load_timezone, next_run, normalize_time
+from app.tools.named import client_named
 from app.tools.resolve import resolve_client
 
 TZ_NAME = re.compile(r"[A-Za-z_]+(?:/[A-Za-z0-9_+\-]+)+")
 NOT_FOUND = "Schedule not found."
 MAX_CLIENTS = 10
-MAX_MINUTES = 7 * 24 * 60  # a one-time report can be at most a week away
+MAX_MINUTES = 7 * 24 * 60
 TOO_MANY = (
     f"You already have {schedules_repo.MAX_ACTIVE_PER_USER} active schedules. "
     "Stop one first (list them, then stop the one you do not need)."
@@ -37,25 +38,19 @@ async def create_schedule(
     clients: list[str] | None = None,
     as_word: bool = False,
 ) -> dict[str, Any]:
-    """Send the user a report in Telegram later. A user can have many schedules.
+    """Send the user a report in Telegram later (daily, or once).
 
-    daily_report repeats every day at `time` (leave empty for the company default).
-    one_time_report runs once: give `in_minutes` ("in 2 minutes") OR `time` ("at 17:30",
-    the next time it is 17:30).
-    Leave `clients` empty for a report on all the user's clients. If the user names one or
-    more clients ("about Python and PHP"), give ALL of those names: the report then covers
-    only those clients.
-    Set `as_word` to true ONLY when the user asks for the report as a Word file or document:
-    the scheduled report is then sent as a Word file instead of a message.
+    "in 2 minutes" -> job_type one_time_report with in_minutes. "at 17:30" -> time.
+    Leave `clients` empty unless the user NAMES clients in this very message.
+    Set `as_word` only when the user asks for a Word file.
 
     Args:
         job_type: "daily_report" (every day) or "one_time_report" (once).
-        time: Time of day in 24-hour format, for example "09:00".
-        in_minutes: Only for one_time_report: run this many minutes from now (1 to 10080).
-        timezone: Leave empty. The user's saved time zone (default Africa/Cairo) is used, and
-            you must never ask the user for it. Only pass it if the user names one right now.
-        clients: Optional list of client names or ids, for a report about those clients only.
-        as_word: True only if the user wants the scheduled report as a Word file.
+        time: 24-hour time, for example "09:00".
+        in_minutes: Run once, this many minutes from now (1 to 10080).
+        timezone: Leave empty (the saved time zone is used). Never ask the user for it.
+        clients: Names the user said in this message. Empty means all clients.
+        as_word: True only if the user wants a Word file.
     """
     deps = ctx.deps
     defaults = get_schedule_config()
@@ -69,11 +64,13 @@ async def create_schedule(
     wanted = [c for c in (clients or []) if c and c.strip()]
     if len(wanted) > MAX_CLIENTS:
         return {"error": f"Choose at most {MAX_CLIENTS} clients for one report."}
-    chosen: dict[str, str] = {}  # id -> name (a client named twice counts once)
+    chosen: dict[str, str] = {}
     for query in wanted:
         found, error = await resolve_client(deps, query)
         if error is not None or found is None:
             return error or {"error": "Client not found."}
+        if not client_named(deps, query, found.name):
+            continue
         chosen[str(found.id)] = found.name
     if chosen:
         params["client_ids"] = sorted(chosen)
@@ -81,6 +78,8 @@ async def create_schedule(
 
     if as_word:
         params["as_word"] = True
+    if in_minutes is not None and time is None:
+        job_type = ONCE
     if job_type == ONCE:
         if (in_minutes is None) == (time is None):
             return {"error": "For a one-time report give either in_minutes or a time, not both."}
@@ -88,7 +87,7 @@ async def create_schedule(
             if not 1 <= in_minutes <= MAX_MINUTES:
                 return {"error": "in_minutes must be between 1 and 10080 (one week)."}
             run_at = now + timedelta(minutes=in_minutes)
-            if run_at.second or run_at.microsecond:  # whole minutes: the sender runs each minute
+            if run_at.second or run_at.microsecond:
                 run_at = run_at.replace(second=0, microsecond=0) + timedelta(minutes=1)
             run_time = run_at.astimezone(load_timezone(zone_name)).strftime("%H:%M")  # type: ignore[arg-type]
         else:
@@ -99,13 +98,11 @@ async def create_schedule(
             run_at = upcoming.astimezone(UTC)
         params["run_at"] = run_at.isoformat()
     else:
-        if in_minutes is not None:
-            return {"error": "in_minutes works only for a one-time report."}
         daily_time = normalize_time(time) if time else normalize_time(defaults.daily_report_at)
         if daily_time is None:
             return {"error": "The time must look like 09:00 (24-hour format)."}
         run_time = daily_time
-        params["not_before"] = now.isoformat()  # never fires for a time that already passed
+        params["not_before"] = now.isoformat()
 
     if (
         await schedules_repo.count_active(deps.session, deps.user)
@@ -185,7 +182,7 @@ async def stop_schedule(ctx: RunContext[AgentDeps], schedule_id: str) -> dict[st
         return {"error": NOT_FOUND}
     schedule = await schedules_repo.stop_user_schedule(deps.session, deps.user, parsed)
     if schedule is None:
-        return {"error": NOT_FOUND}  # other people's schedules look the same as missing ones
+        return {"error": NOT_FOUND}
     await log_action(
         deps.session,
         deps.user,

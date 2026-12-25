@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import UTC, datetime
 
 from pydantic_ai import Agent
@@ -23,6 +24,18 @@ TOO_FAST = "You are sending messages too fast. Please wait a minute and try agai
 TOO_LONG = "That message is too long. Please send a shorter one."
 FAILED = "Sorry, something went wrong on my side. Please try again in a moment."
 MAX_ATTEMPTS = 2
+LEAKED = (
+    "I could not do that. Please tell me again what you want and when, "
+    'for example: "send me my report in 2 minutes".'
+)
+INTERNAL_WORDS = re.compile(
+    r"\b(in_minutes|job_type|one_time_report|daily_report|as_word|client_ids|save_reply_as)\b"
+)
+
+
+def leaks_internals(text: str) -> bool:
+    """True when the answer shows tool or field names that the user must never see."""
+    return bool(INTERNAL_WORDS.search(text))
 
 
 def looks_like_tool_call(text: str) -> bool:
@@ -82,13 +95,23 @@ async def handle_message(
             await log_usage(session, user, model_name, pref_in, pref_out)
 
         # 2. Answer the message.
-        deps = AgentDeps(session=session, user=user, role=role, memories=memories, outbox=files)
+        deps = AgentDeps(
+            session=session,
+            user=user,
+            role=role,
+            memories=memories,
+            outbox=files,
+            user_text=text,
+        )
         result = await _run_agent(build_agent(user.role), text, deps, history)
         if result is None:
             files.clear()
             await session.rollback()
             return FAILED
         answer = result.output
+        if leaks_internals(answer):
+            logger.warning("the answer showed internal names; replaced: %r", answer[:200])
+            answer, deps.save_reply_as = LEAKED, None
         if deps.save_reply_as and (names := headings_of(answer)):
             await saved_repo.save_report(
                 session, user, deps.save_reply_as, "Client report", answer, names

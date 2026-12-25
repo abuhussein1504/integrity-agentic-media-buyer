@@ -11,12 +11,14 @@ from app.agent.runner import run_prompt
 from app.db.models import Customer, Schedule
 from app.db.repositories import chat, memory
 from app.db.repositories import customers as customers_repo
+from app.db.repositories import research as research_repo
 from app.db.repositories import schedules as schedules_repo
 from app.db.repositories.audit import log_action
 from app.jobs.config import get_schedule_config
 from app.jobs.timing import ONCE
 from app.limits import get_limits
 from app.security.identity import CurrentUser
+from app.tools.report_text import NOTHING_NEW, compact, finding_ids, format_report
 from app.tools.research_client import WEB_LIMIT, research_customer
 
 logger = logging.getLogger(__name__)
@@ -100,6 +102,19 @@ async def _chosen_customers(
     return [c for c in found if _has_links(c)][:max_clients], None
 
 
+async def _plain_report(
+    session: AsyncSession, user: CurrentUser, client_names: list[str] | None
+) -> ReportResult:
+    """The report written by code, used when the model fails: never fails for model limits."""
+    rows = await research_repo.recent_findings(session, user, None, 7, limit=80, only_new=True)
+    if client_names:
+        rows = [row for row in rows if row[1] in set(client_names)]
+    groups = compact(rows)
+    return ReportResult(
+        text=format_report(groups) if groups else NOTHING_NEW, finding_ids=finding_ids(groups)
+    )
+
+
 async def build_daily_report(
     session: AsyncSession, user: CurrentUser, schedule: Schedule
 ) -> ReportResult:
@@ -122,15 +137,19 @@ async def build_daily_report(
 
     prompt = make_prompt(schedule, client_names)
     answer = await run_prompt(session, user, prompt, deps)
+    pending = list(deps.pending_delivery)
     if answer is None:
-        raise ReportFailed("the model did not produce a report")
+        logger.warning("the model failed: sending the plain report written by code")
+        plain = await _plain_report(session, user, client_names)
+        answer, pending = plain.text, plain.finding_ids
 
-    # Keep the report in the chat so the user can ask about it.
+    # Keep the report in the chat so the user can ask about it. The line in the user's role
+    # is neutral: the real prompt names clients, and the model must not copy that later.
     limits = get_limits()
     conversation = await chat.get_or_create_conversation(
         session, user, limits.conversation_idle_hours
     )
-    await chat.add_message(session, conversation, "user", prompt, datetime.now(UTC))
+    await chat.add_message(session, conversation, "user", "Send me my report.", datetime.now(UTC))
     await chat.add_message(session, conversation, "assistant", answer, datetime.now(UTC))
     details: dict[str, object] = {"clients_researched": researched, "kind": schedule.kind}
     if client_names:
@@ -143,4 +162,4 @@ async def build_daily_report(
         target_id=str(schedule.id),
         details=details,
     )
-    return ReportResult(text=answer, finding_ids=list(deps.pending_delivery))
+    return ReportResult(text=answer, finding_ids=pending)
