@@ -1,10 +1,40 @@
-.env
-.env.*
-.git
-.venv
-storage/
-secrets/
-data/
-tests/
+# Allowlist build context: deny everything, then allow only what the image needs.
+# A new file (an .env, a key, a dump) can therefore never enter the build context by accident.
+*
 
-helpers-files/
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!app
+!migrations
+!config
+!personas
+!skills
+!templates
+!knowledge
+!scripts
+!docker/uv-requirements.txt
+
+# Never ship bytecode caches.
+**/__pycache__
+**/*.pyc
+
+# Belt and braces: even inside an allowed directory, never ship credentials or key material.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/*.sqlite*
+**/*.dump
+**/*.sql.gz
+
+# Destructive or dev/demo-only scripts stay out of the image (see PHASE1_FINDINGS F-07).
+scripts/reset_data.py
+scripts/seed_demo_data.py
+scripts/chat_in_terminal.py
+scripts/check_access.py
+scripts/test_extractor.py
+scripts/try_web.py

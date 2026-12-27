@@ -1,15 +1,104 @@
+# Base Compose file: db + one-shot migration + app. No host ports are published.
+# Credentials come from .env (see .env.example) - nothing secret lives in this file.
+# For running the app on the host against this database, see docker-compose.dev.yml.
+
+x-build: &build
+  context: .
+  dockerfile: Dockerfile
+
+x-image: &image integrity-agentic-media-buyer:${IMAGE_TAG:-local}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Compose service name `db` is the host name (not localhost). Use a hex/URL-safe password.
+x-database-url: &database-url postgresql+asyncpg://${POSTGRES_USER:-integrity}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set - run `make env`}@db:5432/${POSTGRES_DB:-integrity}
+
+# Non-root, read-only, capability-free: shared by the app and the migration job.
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 256
+  init: true
+
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: integrity
-      POSTGRES_PASSWORD: integrity
-      POSTGRES_DB: integrity
-    ports:
-      - "5433:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-integrity}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set - run `make env`}
+      POSTGRES_DB: ${POSTGRES_DB:-integrity}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1 matters: during first-time initialisation the temporary server listens only
+      # on the unix socket, so a socket check could report "ready" too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks: [internal]
+    logging: *logging
+
+  # One-shot job: runs exactly once per `up`, before the app starts. The app never migrates.
+  # Alembic loads the full Settings (PHASE1_FINDINGS F-04), so the four unused values are given as
+  # empty placeholders: this container never receives the real Telegram, model or search keys.
+  migrate:
+    build: *build
+    image: *image
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: *database-url
+      TELEGRAM_BOT_TOKEN: ""
+      MODEL_NAME: ""
+      MODEL_API_KEY: ""
+      SEARCH_API_KEY: ""
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks: [internal]
+    logging: *logging
+    <<: *hardening
+
+  app:
+    build: *build
+    image: *image
+    command: ["python", "-m", "app.main"]
+    environment:
+      APP_ENV: ${APP_ENV:-dev}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: *database-url
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      SEARCH_API_KEY: ${SEARCH_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 30s
+    networks: [internal, egress]
+    logging: *logging
+    <<: *hardening
+
+networks:
+  # No outside access: database traffic only.
+  internal:
+    internal: true
+  # Outbound internet for the app only (Telegram, Groq, Tavily, public web pages).
+  egress: {}
 
 volumes:
   pgdata:
-  

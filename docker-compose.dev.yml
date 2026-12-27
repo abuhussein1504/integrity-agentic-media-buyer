@@ -1,0 +1,10 @@
+# Development overlay: publish PostgreSQL on this machine's loopback only, so the app and tools
+# can run on the host (`uv run ...`) against the Compose database.
+#   make db-local        (docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db)
+# Never use this file for a deployment.
+services:
+  db:
+    # A published port needs a non-internal network; 127.0.0.1 keeps it off the LAN.
+    networks: [internal, egress]
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
