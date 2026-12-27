@@ -28,6 +28,7 @@ from app.db.models import (
     UserIdentity,
 )
 from app.db.repositories import memory
+from app.db.repositories import research as research_repo
 from app.db.repositories import schedules as repo
 from app.integrations.search_provider import SearchResult
 from app.jobs import daily_report, scheduler
@@ -473,8 +474,15 @@ async def test_clients_the_owner_cannot_see_are_never_researched(session, monkey
     assert web.fetched == [] and web.searches == []
 
 
+async def seed_finding(session, user, customer):
+    await research_repo.add_finding(
+        session, user, "News", "Opened a factory", "https://nile.example/n", "News", customer.id
+    )
+
+
 async def test_a_failing_client_research_does_not_stop_the_report(session, monkeypatch, caplog):
-    user, _, _web, schedule = await report_setup(session, monkeypatch)
+    user, [customer], _web, schedule = await report_setup(session, monkeypatch)
+    await seed_finding(session, user, customer)
 
     async def broken(deps, customer, focus=None):
         raise RuntimeError("search is down")
@@ -487,7 +495,8 @@ async def test_a_failing_client_research_does_not_stop_the_report(session, monke
 
 
 async def test_hourly_web_limit_ends_research_but_still_makes_the_report(session, monkeypatch):
-    user, _, web, schedule = await report_setup(session, monkeypatch, names=("A", "B"))
+    user, customers, web, schedule = await report_setup(session, monkeypatch, names=("A", "B"))
+    await seed_finding(session, user, customers[0])
     for _ in range(1000):
         web_limiter.allow(str(user.id))  # use up the user's web budget
     use_model(monkeypatch, text_reply(REPORT))
@@ -674,6 +683,7 @@ async def test_report_about_one_client_without_links_just_uses_saved_findings(se
     tenant = await make_tenant(session)
     user = await person(session, tenant)
     plain = await make_customer(session, tenant, "Plain Co", web_links={}, assigned_to=[user])
+    await seed_finding(session, user, plain)
     web = FakeWeb(monkeypatch)
     schedule = await schedule_for(session, user, params={"client_id": str(plain.id)})
     use_model(monkeypatch, text_reply(REPORT))

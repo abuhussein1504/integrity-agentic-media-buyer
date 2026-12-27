@@ -1,10 +1,8 @@
-from types import SimpleNamespace
-from typing import cast
+"""Fixes found in the first real Telegram test (2026-12-23)."""
 
 from sqlalchemy import select
 
 from app.agent import core, runner
-from app.agent.deps import AgentDeps
 from app.db.models import Message, Schedule
 from app.db.repositories import research as research_repo
 from app.jobs import runner as job_runner
@@ -21,13 +19,16 @@ from tests.integration.test_scheduled_report import (
     person,
     schedule_for,
     session_factory,
+    use_model,
 )
 
 # ---- a client narrows a report only when the user names it in THIS message ------------------
 
 
-def deps_saying(text: str) -> AgentDeps:
-    return cast(AgentDeps, SimpleNamespace(user_text=text))
+def deps_saying(text):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(user_text=text)
 
 
 def test_client_named_looks_at_the_current_message_only():
@@ -95,7 +96,8 @@ async def test_recent_findings_gives_a_few_short_findings_per_client(session):
     ctx = make_ctx(session, sara, user_text="give me a report")
     out = await rf_tool.recent_findings(ctx, days=7, only_new=True)
     clients = {f["client"] for f in out["findings"]}
-    assert len(clients) == 6 and out["count"] == 18  # 6 clients, 3 each
+    assert len(clients) == 6 and out["count"] == 12  # 6 clients, 2 each
+    assert out["more_waiting"] == 64 - 12
     assert all(len(f["summary"]) <= 210 for f in out["findings"])
     # only what was returned is marked as shown: the rest comes in the next report
     again = await rf_tool.recent_findings(ctx, days=7, only_new=True)
@@ -122,7 +124,8 @@ async def test_the_plain_report_text_is_built_by_code(session):
     rows = await research_repo.recent_findings(session, sara, None, 7, limit=80)
     text = format_report(compact(rows))
     assert text.startswith("Client 00:\n- topic") and "\n\nClient 01:\n" in text
-    assert text.count("\n- ") == 6 and text.endswith("seen before.")
+    assert text.count("\n- ") == 10 and text.endswith("seen before.")  # 5 each exist
+    assert "3 more updates are waiting" in format_report(compact(rows), 3)
     assert format_report([]) == NOTHING_NEW
     assert shorten("a " * 300, 20).endswith("...") and len(shorten("a " * 300, 20)) <= 24
 
@@ -181,3 +184,133 @@ async def test_an_answer_with_internal_names_is_replaced_and_not_kept_in_the_cha
 def test_leak_check_catches_field_names_only():
     assert runner.leaks_internals("set in_minutes to 2")
     assert not runner.leaks_internals("Your daily report will arrive in 2 minutes.")
+
+
+# ---- second Telegram test (2026-12-24) -----------------------------------------------------
+
+
+async def test_word_is_only_used_when_the_current_message_asks_for_it(session):
+    tenant = await make_tenant(session)
+    sara = await make_user(session, tenant)
+    said = make_ctx(session, sara, user_text="report in 2 minutes as a word file")
+    assert (await sched_tools.create_schedule(said, in_minutes=2, as_word=True))["format"] == (
+        "Word file"
+    )
+    silent = make_ctx(session, sara, user_text="report about php in 3 minutes")
+    made = await sched_tools.create_schedule(silent, in_minutes=3, as_word=True)  # from history
+    assert made["format"] == "message"
+    row = await session.get(Schedule, __import__("uuid").UUID(made["schedule_id"]))
+    assert "as_word" not in (row.params or {})
+
+
+async def test_one_client_with_news_gets_all_of_it_in_one_report(session):
+    sara = await seed(session, per_client=8, clients=1)
+    out = await rf_tool.recent_findings(
+        make_ctx(session, sara, user_text="give me a report"), days=7, only_new=True
+    )
+    assert out["count"] == 8 and out["more_waiting"] == 0
+
+
+async def test_nothing_new_makes_no_model_call(session, monkeypatch):
+    from app.jobs import daily_report
+    from tests.integration.test_scheduled_report import report_setup
+
+    user, _, _web, schedule = await report_setup(session, monkeypatch, links={})
+    use_model(monkeypatch, text_reply("The model was called."))
+    result = await daily_report.build_daily_report(session, user, schedule)
+    assert result.text == NOTHING_NEW  # not the model's text and result.finding_ids == []
+
+
+def test_split_text_cuts_between_client_blocks():
+    from app.bot.formatting import split_text
+
+    block = "Name:\n" + "- line\n" * 20
+    text = "\n\n".join(block.strip() for _ in range(6))
+    chunks = split_text(text, limit=len(block) * 2 + 20)
+    assert all(chunk.startswith("Name:") for chunk in chunks)
+
+
+def test_markdown_links_are_removed_from_the_about_text():
+    from app.tools.research_client import _about
+
+    source = {
+        "kind": "client_website_page",
+        "title": "Python.org",
+        "_excerpt": "Welcome to [Python.org](https://python.org/). Get started.",
+    }
+    assert "](" not in (_about([source]) or "") and "Welcome to Python.org" in _about([source])
+
+
+# ---- round 3: client names known, exact confirmation, research that resumes ----------------
+
+
+async def test_the_schedule_confirmation_replaces_whatever_the_model_writes(session, monkeypatch):
+    from tests.helpers import tool_call
+
+    tenant = await make_tenant(session)
+    sara = await make_user(session, tenant)
+    await make_customer(session, tenant, "PHP", assigned_to=[sara])
+    core.build_agent.cache_clear()
+    monkeypatch.setattr(runner, "extract_preferences", _no_preferences)
+    monkeypatch.setattr(
+        core,
+        "build_model",
+        lambda: scripted_model(
+            tool_call("create_schedule", job_type="one_time_report", in_minutes=2, clients=["PHP"]),
+            text_reply("Here is your report: PHP news ... (written by the model)"),
+        ),
+    )
+    answer = await runner.handle_message(session, sara, "give me a report about php in 2 minutes")
+    assert answer.startswith("Done. Your one-time report for PHP will be sent as a message at ")
+    assert "model" not in answer
+    contents = [m.content for m in (await session.execute(select(Message))).scalars()]
+    assert answer in contents
+
+
+def test_confirmation_text_for_each_kind_of_schedule():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    zone = ZoneInfo("Asia/Riyadh")
+    at = datetime(2030, 1, 5, 9, 30, tzinfo=zone)
+    daily = sched_tools._confirmation(True, DAILY, at, "Asia/Riyadh", {}, True)
+    assert daily == (
+        "Done. Your daily report for all your clients will be sent as a Word file "
+        "every day at 09:30 (Asia/Riyadh)."
+    )
+    once = sched_tools._confirmation(
+        False, sched_tools.ONCE, at, "Asia/Riyadh", {"client_names": ["A", "B"]}, False
+    )
+    assert once.startswith("You already have this one. Your one-time report for A, B")
+    assert "on 2030-01-05 at 09:30" in once
+
+
+async def test_the_agent_knows_the_names_of_the_users_clients(session, monkeypatch):
+    tenant = await make_tenant(session)
+    sara = await make_user(session, tenant)
+    await make_customer(session, tenant, "PHP", assigned_to=[sara])
+    await make_customer(session, tenant, "Laravel", assigned_to=[sara])
+    seen = []
+    core.build_agent.cache_clear()
+    monkeypatch.setattr(runner, "extract_preferences", _no_preferences)
+
+    from pydantic_ai.models.function import FunctionModel
+
+    def respond(messages, info):
+        parts = [str(getattr(p, "content", "")) for m in messages for p in m.parts]
+        parts += [str(getattr(m, "instructions", "") or "") for m in messages]
+        seen.append(" ".join(parts))
+        return text_reply("ok")
+
+    monkeypatch.setattr(core, "build_model", lambda: FunctionModel(respond))
+    await runner.handle_message(session, sara, "report about php")
+    joined = " ".join(seen)
+    assert "PHP" in joined and "Laravel" in joined
+    assert "in public" in joined
+
+
+def test_plain_removes_markdown_links():
+    from app.tools.report_text import plain
+
+    assert plain("See [the docs](https://php.net/x) now") == "See the docs now"
+    assert "http" not in plain("[a](https://a.b) and [c](https://c.d)")

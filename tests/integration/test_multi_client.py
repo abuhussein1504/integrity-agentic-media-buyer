@@ -255,8 +255,12 @@ async def test_research_clients_stops_at_the_hourly_web_limit(session, monkeypat
     for _ in range(26):  # one client needs 5 calls; only 4 are left
         web_limiter.allow(str(sara.id))
     result = await rcs.research_clients(make_ctx(session, sara))
-    assert result["researched"] == [] and result["web_limit_reached"] is True
-    assert result["still_waiting"] == ["A Co", "B Co"]
+    # The hourly limit must not strand the clients: a background job takes over.
+    assert result["started_in_background"] is True
+    assert result["clients_researched_now"] == []
+    assert result["clients_queued"] == ["A Co", "B Co"]
+    job = await repo.active_research(session, sara)
+    assert job is not None and len(job.params["pending"]) == 2
 
 
 async def test_research_clients_for_other_peoples_clients_finds_nothing(session, monkeypatch):

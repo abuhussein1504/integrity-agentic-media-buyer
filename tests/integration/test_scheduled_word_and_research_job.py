@@ -124,7 +124,7 @@ async def test_nothing_new_is_sent_as_text_and_not_saved(session):
     user, _ = await owner_with_client(session, as_word=True)
     sent, files = Sent(), SentFiles()
     await go(session, sent, {DAILY: handler_for("Nothing new since your last report.")}, files)
-    assert sent.messages[0][1].endswith("Nothing new since your last report.")
+    assert sent.messages[0][1] == "Nothing new since your last report.\n\n" + job_runner.NO_WORD
     assert files.files == [] and await saved_repo.latest_report(session, user) is None
 
 
