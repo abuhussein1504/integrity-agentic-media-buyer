@@ -13,7 +13,8 @@ description: Any request for a report, a report in N minutes or a scheduled repo
 1. Call recent_findings with days=7, only_new=true and no client (or the client the user
    named), to get findings the user has NOT been shown before.
 2. If there are none, answer in one sentence: nothing new since the last report.
-3. Otherwise group the findings by client, most findings first, at most 5 clients.
+3. If recent_findings says more_waiting above 0, end with: "N more updates are waiting. Ask me for the report again."
+   Otherwise group the findings by client, most findings first, at most 5 clients.
 4. Format: for each client, the client name on its own line followed by a colon, and the
    content under it, one update per line with its source URL. Example:
    Nile Foods:
@@ -37,6 +38,7 @@ description: Any request for a report, a report in N minutes or a scheduled repo
      The user can have several schedules.
    - If the user wants the scheduled report as a Word file, pass as_word=true. Otherwise it
      is a normal message. Never promise a Word file without as_word=true.
+   - If the time is unclear ("tomorrow-ish", "banana minutes"), ask ONE short question. Never guess a time.
    - Confirm the time and the next run in one sentence. If the user asks "what is
      scheduled?", call list_schedules. To cancel one, call list_schedules, then stop_schedule
      with the right schedule_id (ask which one if it is not clear).

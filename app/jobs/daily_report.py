@@ -110,8 +110,10 @@ async def _plain_report(
     if client_names:
         rows = [row for row in rows if row[1] in set(client_names)]
     groups = compact(rows)
+    waiting = len(rows) - sum(len(found) for _, found in groups)
     return ReportResult(
-        text=format_report(groups) if groups else NOTHING_NEW, finding_ids=finding_ids(groups)
+        text=format_report(groups, waiting) if groups else NOTHING_NEW,
+        finding_ids=finding_ids(groups),
     )
 
 
@@ -136,8 +138,14 @@ async def build_daily_report(
     researched = await _refresh_research(deps, customers, focus)
 
     prompt = make_prompt(schedule, client_names)
-    answer = await run_prompt(session, user, prompt, deps)
-    pending = list(deps.pending_delivery)
+    rows = await research_repo.recent_findings(session, user, None, 7, limit=80, only_new=True)
+    if client_names:
+        rows = [row for row in rows if row[1] in set(client_names)]
+    if not rows:  # nothing to write: no model call, so nothing to get wrong or to wait for
+        answer, pending = NOTHING_NEW, []
+    else:
+        answer = await run_prompt(session, user, prompt, deps)
+        pending = list(deps.pending_delivery)
     if answer is None:
         logger.warning("the model failed: sending the plain report written by code")
         plain = await _plain_report(session, user, client_names)

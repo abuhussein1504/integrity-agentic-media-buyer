@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -116,7 +117,8 @@ def _about(sources: list[Source]) -> str | None:
         if source["kind"] != "client_website_page":
             continue
         title = (source.get("title") or "").strip()
-        body = " ".join((source.get("_excerpt") or "").split())[:300]
+        raw = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", source.get("_excerpt") or "")
+        body = " ".join(raw.split())[:300]
         if len(body) == 300:
             body = body.rsplit(" ", 1)[0] + "..."
         if title and not body.lower().startswith(title.lower()):

@@ -30,6 +30,8 @@ class AgentDeps:
     defer_delivery: bool = False
     pending_delivery: list[uuid.UUID] = field(default_factory=list)
     user_text: str = ""
+    client_names: list[str] = field(default_factory=list)
+    forced_reply: str | None = None
     save_reply_as: str | None = None
 
     def audit_target(self) -> dict[str, str | None]:

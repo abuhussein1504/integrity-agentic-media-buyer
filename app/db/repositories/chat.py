@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Conversation, Message
 from app.security.identity import CurrentUser
 
-HISTORY_MESSAGE_MAX_CHARS = 1000
+HISTORY_MESSAGE_MAX_CHARS = 600
 
 
 async def get_or_create_conversation(
@@ -23,7 +23,7 @@ async def get_or_create_conversation(
         select(Conversation)
         .where(Conversation.user_id == user.id, Conversation.tenant_id == user.tenant_id)
         .order_by(Conversation.last_message_at.desc())
-        .limit( 1)
+        .limit(1)
     )
     conversation = (await session.execute(stmt)).scalar_one_or_none()
     cutoff = datetime.now(UTC) - timedelta(hours=idle_hours)
@@ -42,9 +42,7 @@ def _shorten(text: str) -> str:
     return text[:HISTORY_MESSAGE_MAX_CHARS] + " ... (shortened)"
 
 
-async def load_history(
-    session: AsyncSession, conversation_id, limit: int
-) -> list[ModelMessage]:
+async def load_history(session: AsyncSession, conversation_id, limit: int) -> list[ModelMessage]:
     stmt = (
         select(Message)
         .where(Message.conversation_id == conversation_id)
@@ -73,9 +71,7 @@ async def add_message(
     content: str,
     at: datetime,
 ) -> None:
-    session.add(
-        Message(conversation_id=conversation.id, role=role, content=content, created_at=at)
-    )
+    session.add(Message(conversation_id=conversation.id, role=role, content=content, created_at=at))
     conversation.last_message_at = at
 
 

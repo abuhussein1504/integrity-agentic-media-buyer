@@ -42,6 +42,7 @@ HANDLERS: dict[str, Handler] = {
 }
 STALE_AFTER = timedelta(minutes=30)
 RESEARCH_CATCHUP_MINUTES = 6 * 60  # a research job may start late, but not days late
+NO_WORD = "There is nothing new, so there is no Word file this time."
 WORD_FAILED = "I could not make the Word file, so here is the report as a message:\n\n"
 RESEARCH_FAILED = (
     "The research of your clients stopped because of an error. Ask me to research them again."
@@ -105,6 +106,9 @@ async def _deliver(
     """Send the report as a message, or as a Word file when the schedule asks for one."""
     wants_word = as_word and kind in PREPARABLE
     sent = False
+    if wants_word and not headings_of(text):
+        await send(chat_id, f"{text}\n\n{NO_WORD}")
+        return
     if wants_word and send_file is not None:
         deps = AgentDeps(session=session, user=owner, role=load_role(owner.role))
         try:

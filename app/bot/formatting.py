@@ -1,28 +1,30 @@
 import html
 import re
 
+from aiogram import Bot
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
-from aiogram import Bot
 from aiogram.types import Message
 
 CHUNK_SIZE = 3500  # Telegram's limit is 4096 characters
 
 
 def to_html(text: str) -> str:
-    
+
     out = html.escape(text, quote=False)
-    out = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", out, flags=re.S)
+    out = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", out, flags=re.DOTALL)
     out = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", out)
-    out = re.sub(r"^#{1,6}\s*(.+)$", r"<b>\1</b>", out, flags=re.M)
-    out = re.sub(r"^\s*[-*]\s+", "• ", out, flags=re.M)
+    out = re.sub(r"^#{1,6}\s*(.+)$", r"<b>\1</b>", out, flags=re.MULTILINE)
+    out = re.sub(r"^\s*[-*]\s+", "• ", out, flags=re.MULTILINE)
     return out
 
 
 def split_text(text: str, limit: int = CHUNK_SIZE) -> list[str]:
     chunks: list[str] = []
     while len(text) > limit:
-        cut = text.rfind("\n", 0, limit)
+        cut = text.rfind("\n\n", 0, limit)
+        if cut < limit // 2:
+            cut = text.rfind("\n", 0, limit)
         if cut < limit // 2:
             cut = limit
         chunks.append(text[:cut])

@@ -70,6 +70,9 @@ async def research_clients(
         )
     deps.research_customer_id = None  # later audit rows are not about the last client
 
+    if waiting:  # the hourly limit stopped it: a job continues alone after the limit resets
+        return await _start_background(deps, waiting, no_links, not_found, focus, researched)
+
     return {
         "researched": researched,
         "still_waiting": [c.name for c in waiting],
@@ -91,6 +94,7 @@ async def _start_background(
     no_links: list[str],
     not_found: list[dict[str, str]],
     focus: str | None,
+    researched: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     running = await schedules_repo.active_research(deps.session, deps.user)
     if running is not None:
@@ -105,7 +109,10 @@ async def _start_background(
     params: dict[str, Any] = {
         "run_at": start.isoformat(),
         "pending": [str(c.id) for c in sorted(with_links, key=lambda c: c.name.lower())],
-        "done": [],
+        "done": [
+            {"name": item["client"], "saved": item["new_findings_saved"]}
+            for item in researched or []
+        ],
         "no_links": no_links,
         "focus": (focus or "").strip()[:100] or None,
         "attempt": 0,
@@ -123,13 +130,14 @@ async def _start_background(
     )
     return {
         "started_in_background": True,
+        "clients_researched_now": [item["client"] for item in researched or []],
         "clients_queued": [c.name for c in with_links],
         "no_links_saved": no_links,
         "not_found": not_found,
         "note": (
-            "Tell the user: the research runs in the background, client by client, within the "
-            "hourly web limit (it can take a few hours for many clients), and they get a "
-            "message when it is finished. List the queued clients and the ones without links. "
+            "Tell the user: the research continues alone in the background, client by client, "
+            "within the hourly web limit (it can take a few hours), and they get a message "
+            "when it is finished. They do not need to ask again. List the queued clients and the ones without links. "
             "Do not call this tool again."
         ),
     }

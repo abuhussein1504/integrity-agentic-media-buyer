@@ -33,7 +33,7 @@ async def recent_findings(
     days = max(1, min(days, 90))
 
     if client and not client_named(deps, client):
-        client = None
+        client = None  # the user did not name a client in this message: all clients
     customer_id = None
     target: dict[str, str | None] = {"target_type": None, "target_id": None}
     if client and client.strip():
@@ -58,12 +58,15 @@ async def recent_findings(
     rows = await research_repo.recent_findings(
         deps.session, deps.user, customer_id, days, limit=80, only_new=only_new
     )
-    groups = compact(rows, per_client=5 if customer_id else 3)
+    # A few findings per client: one model request may not be bigger than the provider allows.
+    groups = compact(rows)
     shown = [(f, name) for name, found in groups for f in found]
+    waiting = len(rows) - len(shown)
     if only_new:
         ids = finding_ids(groups)
         if shown:
-            deps.save_reply_as = "report"
+            deps.save_reply_as = "report"  # the answer is a report: keep it for "give it in Word"
+        # A scheduled job marks them itself, after the message was really sent.
         if deps.defer_delivery:
             deps.pending_delivery.extend(ids)
         else:
@@ -79,6 +82,7 @@ async def recent_findings(
         "note": UNTRUSTED_NOTE,
         "days": days,
         "count": len(shown),
+        "more_waiting": waiting,
         "findings": [
             {
                 "client": name,

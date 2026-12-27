@@ -9,10 +9,11 @@ from app.agent.core import build_agent
 from app.agent.deps import AgentDeps, OutgoingFile
 from app.agent.personas import load_role
 from app.config import get_settings
-from app.documents.from_text import headings_of
 from app.db.repositories import chat, memory
+from app.db.repositories import customers as customers_repo
 from app.db.repositories import saved_reports as saved_repo
 from app.db.repositories.audit import log_action, log_usage
+from app.documents.from_text import headings_of
 from app.limits import get_limits
 from app.memory.preferences import extract_preferences
 from app.security.identity import CurrentUser
@@ -95,6 +96,7 @@ async def handle_message(
             await log_usage(session, user, model_name, pref_in, pref_out)
 
         # 2. Answer the message.
+        names = [c.name for c in await customers_repo.find_customers(session, user, "", limit=30)]
         deps = AgentDeps(
             session=session,
             user=user,
@@ -102,6 +104,7 @@ async def handle_message(
             memories=memories,
             outbox=files,
             user_text=text,
+            client_names=names,
         )
         result = await _run_agent(build_agent(user.role), text, deps, history)
         if result is None:
@@ -112,6 +115,8 @@ async def handle_message(
         if leaks_internals(answer):
             logger.warning("the answer showed internal names; replaced: %r", answer[:200])
             answer, deps.save_reply_as = LEAKED, None
+        if deps.forced_reply:
+            answer, deps.save_reply_as = deps.forced_reply, None
         if deps.save_reply_as and (names := headings_of(answer)):
             await saved_repo.save_report(
                 session, user, deps.save_reply_as, "Client report", answer, names

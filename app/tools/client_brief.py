@@ -11,6 +11,7 @@ from app.db.repositories import profiles as profiles_repo
 from app.db.repositories import research as research_repo
 from app.db.repositories import saved_reports as saved_repo
 from app.db.repositories.audit import log_action
+from app.tools.report_text import plain
 from app.tools.resolve import resolve_client
 
 MAX_NAMED = 10
@@ -55,11 +56,11 @@ def format_brief_entry(
         lines.append("• Recent contact: none recorded")
 
     if profile is not None and profile.about:
-        lines.append(f"• About (from their website): {profile.about}")
+        lines.append(f"• About (from their website): {plain(profile.about)}")
     if profile is not None:
         lines.append(f"• Public info last researched: {_day(profile.researched_at)}")
         for finding, _name in updates[:MAX_UPDATES]:
-            title = finding.source_title or finding.topic
+            title = plain(finding.source_title or finding.topic)
             lines.append(
                 f"• Public update: {title} ({_day(finding.fetched_at)}) {finding.source_url}"
             )
