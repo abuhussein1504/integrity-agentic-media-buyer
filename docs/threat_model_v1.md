@@ -85,7 +85,7 @@ Missing or editable logs make it hard to trace who approved or changed what, and
 | T-04 | Tenant/client leaks | `app/security/identity.py`, `app/security/access.py` | `tests/security/test_tenant_isolation.py`, `tests/security/test_client_isolation.py`, `tests/security/test_permissions.py` | Planned |
 | T-05 | Memory poisoning | `app/security/guards.py`, `config/memory_policy.yaml` | `tests/security/test_memory_isolation.py` | Planned |
 | T-06 | Secret/PII leaks | `app/security/redaction.py`, `app/security/audit.py` | To add | Done (wiring pending) |
-| T-07 | Abuse/cost exhaustion | `app/security/rate_limit.py`, `config/limits.yaml` | To add | Planned |
+| T-07 | Abuse/cost exhaustion | `app/security/rate_limit.py`, `config/limits.yaml` | To add | Done (wiring pending) |
 | T-08 | WordPress / MCP over-privilege | Future WP/MCP adapter | To add before Implement stage | Planned |
 | T-09 | Google / ClickUp abuse | Future GSC / ClickUp modules | To add | Planned |
 | T-10 | Approval replay/forgery | `app/security/access.py`, `app/agent/core.py` | To add | Planned |
