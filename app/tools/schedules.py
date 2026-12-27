@@ -10,7 +10,7 @@ from app.db.repositories import schedules as schedules_repo
 from app.db.repositories.audit import log_action
 from app.jobs.config import get_schedule_config
 from app.jobs.timing import ONCE, load_timezone, next_run, normalize_time
-from app.tools.named import client_named
+from app.tools.named import client_named, wants_word
 from app.tools.resolve import resolve_client
 
 TZ_NAME = re.compile(r"[A-Za-z_]+(?:/[A-Za-z0-9_+\-]+)+")
@@ -60,6 +60,7 @@ async def create_schedule(
     if load_timezone(zone_name) is None:
         return {"error": "I do not know that time zone. Use a name like Africa/Cairo."}
 
+    as_word = as_word and wants_word(deps)
     params: dict[str, Any] = {}
     wanted = [c for c in (clients or []) if c and c.strip()]
     if len(wanted) > MAX_CLIENTS:
@@ -133,6 +134,7 @@ async def create_schedule(
     else:
         first_run = next_run(run_time, zone_name, now)  # type: ignore[assignment]
     local = first_run.astimezone(load_timezone(zone_name)) if first_run else None  # type: ignore[arg-type]
+    deps.forced_reply = _confirmation(created, job_type, local, zone_name, params, as_word)
     return {
         "created" if created else "already_exists": True,
         "schedule_id": str(schedule.id),
@@ -192,3 +194,25 @@ async def stop_schedule(ctx: RunContext[AgentDeps], schedule_id: str) -> dict[st
         details={"job_type": schedule.kind},
     )
     return {"stopped": True, "schedule_id": str(schedule.id), "job_type": schedule.kind}
+
+
+def _confirmation(
+    created: bool,
+    job_type: str,
+    local: datetime | None,
+    zone_name: str,
+    params: dict[str, Any],
+    as_word: bool,
+) -> str:
+    """What the user is told after a schedule is made. Written by code, so it is always exact."""
+    who = ", ".join(params.get("client_names") or []) or "all your clients"
+    form = "as a Word file" if as_word else "as a message"
+    if job_type == ONCE:
+        when = f"at {local:%H:%M}" if local else "soon"
+        if local and local.date() != datetime.now(local.tzinfo).date():
+            when = f"on {local:%Y-%m-%d} " + when
+    else:
+        when = f"every day at {local:%H:%M}" if local else "every day"
+    kind = "daily" if job_type != ONCE else "one-time"
+    start = "Done." if created else "You already have this one."
+    return f"{start} Your {kind} report for {who} will be sent {form} {when} ({zone_name})."
