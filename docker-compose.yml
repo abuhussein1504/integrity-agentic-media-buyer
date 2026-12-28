@@ -1,6 +1,4 @@
-# Base Compose file: db + one-shot migration + app. No host ports are published.
-# Credentials come from .env (see .env.example) - nothing secret lives in this file.
-# For running the app on the host against this database, see docker-compose.dev.yml.
+
 
 x-build: &build
   context: .
@@ -14,10 +12,10 @@ x-logging: &logging
     max-size: "10m"
     max-file: "3"
 
-# Compose service name `db` is the host name (not localhost). Use a hex/URL-safe password.
+
 x-database-url: &database-url postgresql+asyncpg://${POSTGRES_USER:-integrity}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set - run `make env`}@db:5432/${POSTGRES_DB:-integrity}
 
-# Non-root, read-only, capability-free: shared by the app and the migration job.
+
 x-hardening: &hardening
   read_only: true
   tmpfs:
@@ -39,8 +37,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      # -h 127.0.0.1 matters: during first-time initialisation the temporary server listens only
-      # on the unix socket, so a socket check could report "ready" too early.
+
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
@@ -49,9 +46,6 @@ services:
     networks: [internal]
     logging: *logging
 
-  # One-shot job: runs exactly once per `up`, before the app starts. The app never migrates.
-  # Alembic loads the full Settings (PHASE1_FINDINGS F-04), so the four unused values are given as
-  # empty placeholders: this container never receives the real Telegram, model or search keys.
   migrate:
     build: *build
     image: *image
@@ -94,10 +88,10 @@ services:
     <<: *hardening
 
 networks:
-  # No outside access: database traffic only.
+
   internal:
     internal: true
-  # Outbound internet for the app only (Telegram, Groq, Tavily, public web pages).
+
   egress: {}
 
 volumes:
