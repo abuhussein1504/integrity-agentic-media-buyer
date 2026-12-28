@@ -71,6 +71,20 @@ class TestDetectPromptInjection:
         assert detect_prompt_injection(raw) == ["unicode_control_chars"]
         assert sanitize_untrusted_text(raw) == "مرحبا بكم في موقعنا"
 
+    def test_persian_arabic_zwnj_is_preserved_inside_words(self) -> None:
+        persian = "کتاب\u200cها و می\u200cروم"
+        assert detect_prompt_injection(persian) == []
+        assert sanitize_untrusted_text(persian) == persian
+
+    def test_unclosed_tag_flood_completes_quickly(self) -> None:
+        import time
+
+        payload = "<system " * 5000 + "<untrusted_data " * 5000
+        start = time.monotonic()
+        assert detect_prompt_injection(payload) == []
+        assert wrap_untrusted_content(payload, source="web")
+        assert time.monotonic() - start < 1.0
+
 
 class TestWrapUntrustedContent:
     def test_wraps_content_with_note_and_source_attribution(self) -> None:
@@ -120,6 +134,13 @@ class TestAssertNoWriteTools:
             ["wp_publish_post"],
             ["update_meta_tags"],
             ["deleteClientPage"],
+            ["APIWrite"],
+            ["HTTPPost"],
+            ["DBDelete"],
+            ["insert_record"],
+            ["upsert_item"],
+            ["set_option"],
+            ["truncate_table"],
         ],
     )
     def test_blocks_write_publish_update_delete_tools(self, tools: list[str]) -> None:

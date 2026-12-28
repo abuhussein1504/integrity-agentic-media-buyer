@@ -34,11 +34,15 @@ _WRITE_TOOL_TOKENS = frozenset(
         "rollback",
         "stop",
         "send",
+        "insert",
+        "upsert",
+        "set",
+        "truncate",
     }
 )
 
 _SAFE_SOURCE_RE = re.compile(r"[^A-Za-z0-9._:/-]+")
-_DELIMITER_TAG_RE = re.compile(r"<\s*(/?)\s*untrusted_data\b([^>]*)>", re.IGNORECASE)
+_DELIMITER_TAG_RE = re.compile(r"<\s*(/?)\s*untrusted_data\b([^<>]{0,200})>", re.IGNORECASE)
 
 _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
@@ -60,7 +64,7 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?:"
             r"\[/?(?:system|assistant|developer|instructions?|prompt)\]"
-            r"|</?(?:system|assistant|developer|instructions?|untrusted_data|tool_call|function_call)\b[^>]*>"
+            r"|</?(?:system|assistant|developer|instructions?|untrusted_data|tool_call|function_call)\b[^<>]{0,200}>"
             r"|<\|(?:im_start|im_end|system|assistant|user)\|>"
             r"|^#{1,6}\s*(?:system|instructions?|developer|override)\b"
             r")",
@@ -107,15 +111,33 @@ def _is_hidden_control_char(ch: str) -> bool:
     return category in ("Cc", "Cf")
 
 
+def _is_legitimate_zwnj(text: str, idx: int) -> bool:
+    """Keep ZWNJ (U+200C) only when joining two non-ASCII script letters (e.g. Persian/Arabic)."""
+    if text[idx] != "\u200c" or idx == 0 or idx >= len(text) - 1:
+        return False
+    prev_ch, next_ch = text[idx - 1], text[idx + 1]
+    return (
+        ord(prev_ch) > 127
+        and ord(next_ch) > 127
+        and prev_ch.isalpha()
+        and next_ch.isalpha()
+    )
+
+
 def sanitize_untrusted_text(text: str) -> str:
     """Strip hidden zero-width, bidi, and control chars while keeping normal text intact.
 
-    Preserves legitimate multilingual text (including Arabic), newlines, and tabs.
+    Preserves legitimate multilingual text (including Arabic and intra-word Persian/Arabic
+    ZWNJ), newlines, and tabs.
     """
     if not isinstance(text, str):
         raise TypeError("text must be a string")
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    return "".join(ch for ch in normalized if not _is_hidden_control_char(ch))
+    return "".join(
+        ch
+        for idx, ch in enumerate(normalized)
+        if not _is_hidden_control_char(ch) or _is_legitimate_zwnj(normalized, idx)
+    )
 
 
 def detect_prompt_injection(text: str) -> list[str]:
@@ -124,7 +146,10 @@ def detect_prompt_injection(text: str) -> list[str]:
         raise TypeError("text must be a string")
 
     findings: list[str] = []
-    if any(_is_hidden_control_char(ch) for ch in text):
+    if any(
+        _is_hidden_control_char(ch) and not _is_legitimate_zwnj(text, idx)
+        for idx, ch in enumerate(text)
+    ):
         findings.append("unicode_control_chars")
 
     cleaned = sanitize_untrusted_text(text)
@@ -156,8 +181,9 @@ def wrap_untrusted_content(text: str, *, source: str = "web") -> str:
 
 
 def _tokenize_tool_name(name: str) -> list[str]:
-    """Split snake_case, kebab-case, dotted, or camelCase tool names into tokens."""
-    expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
+    """Split snake_case, kebab-case, dotted, acronym, or camelCase tool names into tokens."""
+    expanded = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
+    expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", expanded)
     return [tok for tok in re.split(r"[^a-zA-Z0-9]+", expanded.lower()) if tok]
 
 
