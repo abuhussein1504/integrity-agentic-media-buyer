@@ -9,3 +9,9 @@ data/real/
 output/
 
 helpers-files/
+
+# Coverage artifacts
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
