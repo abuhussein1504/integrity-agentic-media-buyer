@@ -80,7 +80,7 @@ Missing or editable logs make it hard to trace who approved or changed what, and
 | ID | Threat | Code / Config | Tests | Status |
 |---|---|---|---|---|
 | T-01 | SSRF and redirects | `app/security/url_safety.py`, `app/integrations/web_fetch.py`, `app/tools/web_reader.py`, `app/tools/web_search.py` | `tests/security/test_url_safety.py` | Done |
-| T-02 | Prompt injection | `app/security/guards.py`, `app/agent/tool_registry.py`, `app/tools/web_reader.py` | `tests/security/test_prompt_injection.py` | Planned |
+| T-02 | Prompt injection | `app/security/guards.py`, `app/agent/tool_registry.py`, `app/tools/web_reader.py` | `tests/security/test_prompt_injection.py` | Done (wiring pending) |
 | T-03 | Unapproved/stale/duplicate writes | `app/agent/core.py`, `app/agent/tool_registry.py` (+ future WP/MCP gateway) | To add (Gate A/B, `plan_version`, `before_hash`, idempotency) | Planned |
 | T-04 | Tenant/client leaks | `app/security/identity.py`, `app/security/access.py` | `tests/security/test_tenant_isolation.py`, `tests/security/test_client_isolation.py`, `tests/security/test_permissions.py` | Planned |
 | T-05 | Memory poisoning | `app/security/guards.py`, `config/memory_policy.yaml` | `tests/security/test_memory_isolation.py` | Planned |
