@@ -1,7 +1,7 @@
 from functools import lru_cache
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     database_url: str
     storage_dir: str = "output"
     scheduler_enabled: bool = True
+    crawl_enabled: bool = True
+    api_cors_origins: str = ""
+    crawl_browser_channel: str = ""
+    crawl_browser_cdp_url: str = ""
 
     telegram_bot_token: SecretStr
     model_name: str

@@ -1,11 +1,14 @@
 import asyncio
+import logging
 import re
+import time
 from dataclasses import dataclass, field
 from urllib.parse import urljoin
 
 import httpx
 import trafilatura
 
+from app.integrations import crawler
 from app.limits import get_limits
 from app.security.url_safety import check_url
 
@@ -14,13 +17,20 @@ HEADERS = {
     "User-Agent": "IntegrityAgent/0.1 (company research assistant)",
     "Accept": "text/html,text/plain;q=0.9",
 }
-_LINK_RE = re.compile(r"<a\s[^>]*?href=[\"']([^\"'#]+)[\"'][^>]*>(.*?)</a>", re.I | re.S)
+_LINK_RE = re.compile(
+    r"<a\s[^>]*?href=[\"']([^\"'#]+)[\"'][^>]*>(.*?)</a>", re.IGNORECASE | re.DOTALL
+)
 _TAG_RE = re.compile(r"<[^>]+>")
 MAX_LINKS = 200
+logger = logging.getLogger(__name__)
 
 
 class FetchError(Exception):
     """The page could not be read. The message is safe to show to the user."""
+
+
+class PageTooLarge(FetchError):
+    """A browser would not help here, so there is no second attempt."""
 
 
 @dataclass
@@ -30,6 +40,7 @@ class FetchedPage:
     text: str
     truncated: bool
     links: list[tuple[str, str]] = field(default_factory=list)
+    engine: str = "http"
 
 
 def _links(raw: str, base_url: str) -> list[tuple[str, str]]:
@@ -76,14 +87,16 @@ async def _download(url: str) -> tuple[str, str, str]:
                     continue
                 if response.status_code >= 400:
                     raise FetchError(f"the website answered with status {response.status_code}")
-                content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
+                content_type = (
+                    response.headers.get("content-type", "").split(";")[0].strip().lower()
+                )
                 if content_type not in ALLOWED_TYPES:
                     raise FetchError(f"unsupported content type: {content_type or 'unknown'}")
                 body = bytearray()
                 async for chunk in response.aiter_bytes():
                     body.extend(chunk)
                     if len(body) > limits.fetch_max_bytes:
-                        raise FetchError("the page is too large")
+                        raise PageTooLarge("the page is too large")
                 try:
                     decoded = bytes(body).decode(response.encoding or "utf-8", errors="replace")
                 except LookupError:
@@ -92,7 +105,7 @@ async def _download(url: str) -> tuple[str, str, str]:
     raise FetchError("too many redirects")
 
 
-async def fetch_page(url: str) -> FetchedPage:
+async def _fetch_plain(url: str) -> FetchedPage:
     limits = get_limits()
     try:
         async with asyncio.timeout(limits.fetch_timeout_seconds * 2):
@@ -108,4 +121,50 @@ async def fetch_page(url: str) -> FetchedPage:
     if not text:
         raise FetchError("I could not find readable text on that page")
     links = _links(raw, final_url) if content_type != "text/plain" else []
-    return FetchedPage(url=final_url, title=title, text=text, truncated=truncated, links=links) 
+    return FetchedPage(url=final_url, title=title, text=text, truncated=truncated, links=links)
+
+
+async def fetch_page(url: str) -> FetchedPage:
+    """Read a page. Plain download first (fast); the Crawl4AI browser when that fails or is empty.
+
+    UnsafeUrl is never retried. If the browser also fails, the plain result or error is returned.
+    """
+    limits = get_limits()
+    began = time.monotonic()
+    plain: FetchedPage | None = None
+    plain_error: FetchError | None = None
+    try:
+        plain = await _fetch_plain(url)
+    except PageTooLarge:
+        raise
+    except FetchError as exc:
+        plain_error = exc
+
+    if plain is not None and len(plain.text) >= limits.crawl_min_text_chars:
+        logger.info("read %s with http in %.1fs", plain.url, time.monotonic() - began)
+        return plain
+    if not crawler.crawl_enabled():
+        if plain is not None:
+            return plain
+        assert plain_error is not None
+        raise plain_error
+
+    try:
+        crawled = await crawler.crawl_page(url)
+    except crawler.CrawlError as exc:
+        logger.info("read %s: browser failed (%s), using the plain result", url[:200], exc)
+        if plain is not None:
+            return plain
+        raise FetchError(str(exc)) from exc
+
+    if plain is not None and len(crawled.markdown) <= len(plain.text):
+        return plain
+    logger.info("read %s with the browser in %.1fs", crawled.url, time.monotonic() - began)
+    return FetchedPage(
+        url=crawled.url,
+        title=crawled.title or (plain.title if plain else ""),
+        text=crawled.markdown,
+        truncated=len(crawled.markdown) >= limits.web_page_max_chars,
+        links=plain.links if plain else [],
+        engine="browser",
+    )

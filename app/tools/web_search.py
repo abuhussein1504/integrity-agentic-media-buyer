@@ -44,6 +44,7 @@ async def search_web(ctx: RunContext[AgentDeps], query: str) -> dict[str, Any]:
 
     for result in results:
         deps.seen_urls.add(normalize_url(result.url))
+        deps.snippets[normalize_url(result.url)] = result.snippet
     return {
         "note": UNTRUSTED_NOTE,
         "results": [
