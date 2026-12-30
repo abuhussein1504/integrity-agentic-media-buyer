@@ -13,6 +13,7 @@ class RoleConfig(BaseModel):
     skills: list[str] = []
     memory_categories: list[str] = []
     all_customers: bool = False
+    max_capability: str = "internal_write"
 
 
 @lru_cache
