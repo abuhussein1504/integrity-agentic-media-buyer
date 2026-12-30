@@ -133,6 +133,19 @@ class TestRedactingFilter:
         assert sum(isinstance(f, RedactingFilter) for f in logger.filters) == 1
         assert sum(isinstance(f, RedactingFilter) for f in handler.filters) == 1
 
+    def test_masks_non_string_dict_message_without_args(self) -> None:
+        logger, handler = _make_logger("test.redacting.dictmsg")
+        logger.addFilter(RedactingFilter())
+
+        logger.info({"api_key": "fake_key_123", "email": "alice@example.com", "ok": True})
+
+        assert len(handler.records) == 1
+        assert handler.records[0].msg == {
+            "api_key": REDACTED,
+            "email": REDACTED,
+            "ok": True,
+        }
+
 
 class TestLogAuditEvent:
     def test_emits_redacted_json_without_mutating_caller_metadata(self) -> None:

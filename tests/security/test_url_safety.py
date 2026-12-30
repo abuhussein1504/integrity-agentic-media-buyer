@@ -322,3 +322,48 @@ def test_unsafe_urls_are_blocked(url: str) -> None:
 
 def test_public_ip_url_is_allowed() -> None:
     assert asyncio.run(check_url("https://8.8.8.8/")) == "https://8.8.8.8/"
+
+
+def test_remaining_url_safety_edge_branches() -> None:
+    # Lines 69, 71-73: 6to4 (wrapping 127.0.0.1) and Teredo (wrapping private/non-global) IPv6.
+    assert not is_public_ip("2002:7f00:0001::1")
+    assert not is_public_ip("2001:0000:4136:e378:8000:63bf:3fff:fdd2")
+
+    # Line 96: hostname consisting solely of dots normalizes to empty.
+    with pytest.raises(UnsafeUrl, match="empty"):
+        validate_url("http://./", resolve_dns=False)
+
+    # Line 127: empty DNS record list.
+    with (
+        patch("app.security.url_safety.socket.getaddrinfo", return_value=[]),
+        pytest.raises(UnsafeUrl, match="No DNS records"),
+    ):
+        validate_url("https://empty-dns.example/")
+
+    # Lines 138-139: invalid IP string returned by DNS resolver.
+    with (
+        patch(
+            "app.security.url_safety.socket.getaddrinfo",
+            return_value=_fake_addrinfo("not-an-ip"),
+        ),
+        pytest.raises(UnsafeUrl, match="Invalid resolved IP"),
+    ):
+        validate_url("https://bad-ip.example/")
+
+    # Line 161: non-string URL passed to validate_url_and_resolve.
+    with pytest.raises(UnsafeUrl, match="must be a string"):
+        validate_url(123)  # type: ignore[arg-type]
+
+    # Line 193: netloc present (port only) but hostname is None.
+    with pytest.raises(UnsafeUrl, match="valid hostname"):
+        validate_url("https://:443/", resolve_dns=False)
+
+    # Line 208: public literal IP with resolve_dns=False returns [str(literal_ip)].
+    assert validate_url_and_resolve("https://8.8.8.8/", resolve_dns=False) == (
+        "https://8.8.8.8/",
+        ["8.8.8.8"],
+    )
+
+    # Line 241: non-string URL passed to check_url.
+    with pytest.raises(UnsafeUrl, match="must be a string"):
+        asyncio.run(check_url(123))  # type: ignore[arg-type]

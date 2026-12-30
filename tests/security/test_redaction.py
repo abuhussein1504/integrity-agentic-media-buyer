@@ -210,3 +210,25 @@ class TestRedactDataNestedAndNonMutation:
         assert cleaned["name"] == "root"
         assert cleaned["api_key"] == REDACTED
         assert cleaned["self"] == REDACTED
+
+    def test_empty_key_and_frozenset_and_edge_patterns(self) -> None:
+        import re
+
+        from app.security.redaction import _replace_phone
+
+        # Line 133: empty/whitespace dict key is treated as non-sensitive.
+        # Line 213: frozenset elements are redacted into a new frozenset.
+        cleaned = redact_data({"   ": "keep", "tags": frozenset({"alice@example.com", "seo"})})
+        assert cleaned["   "] == "keep"
+        assert cleaned["tags"] == frozenset({REDACTED, "seo"})
+
+        # Line 152: Authorization header without an explicit auth scheme.
+        assert redact_text("Authorization: raw_custom_token_123") == f"Authorization: {REDACTED}"
+
+        # Line 162: phone-shaped string with fewer than 9 digits (no leading +) is kept.
+        assert redact_text("Code 12-345-678 ready") == "Code 12-345-678 ready"
+
+        # Line 158: ISO date guard in _replace_phone returns the date unchanged.
+        date_match = re.match(r"2026-12-27", "2026-12-27")
+        assert date_match is not None
+        assert _replace_phone(date_match) == "2026-12-27"

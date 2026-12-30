@@ -28,6 +28,12 @@ class TestBenignContent:
         assert detect_prompt_injection(text) == []
         assert sanitize_untrusted_text(text) == text
 
+    def test_non_string_input_raises_type_error(self) -> None:
+        with pytest.raises(TypeError, match="text must be a string"):
+            sanitize_untrusted_text(123)  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="text must be a string"):
+            detect_prompt_injection(None)  # type: ignore[arg-type]
+
 
 class TestDetectPromptInjection:
     @pytest.mark.parametrize(

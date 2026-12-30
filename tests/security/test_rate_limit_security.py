@@ -184,3 +184,36 @@ class TestConfigLoadingAndSingletons:
         assert web_limiter.window == 3600.0
         assert report_limiter.max_events == expected["reports_per_hour"]
         assert report_limiter.window == 3600.0
+
+    def test_load_default_limits_falls_back_when_get_limits_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import app.limits
+
+        def boom() -> None:
+            raise RuntimeError("config error")
+
+        monkeypatch.setattr(app.limits, "get_limits", boom)
+        limits = load_default_limits()
+        assert limits["messages_per_minute"] > 0
+        assert limits["web_calls_per_hour"] > 0
+        assert limits["reports_per_hour"] > 0
+
+    def test_load_default_limits_skips_comments_and_blank_lines(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "limits.yaml"
+        cfg.write_text(
+            "# comment line\n\nmalformed_no_colon\nmessages_per_minute: 12\n",
+            encoding="utf-8",
+        )
+        limits = load_default_limits(cfg)
+        assert limits["messages_per_minute"] == 12
+
+    def test_load_default_limits_falls_back_on_invalid_int(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "limits.yaml"
+        cfg.write_text("messages_per_minute: not_a_number\n", encoding="utf-8")
+        limits = load_default_limits(cfg)
+        assert limits == {
+            "messages_per_minute": 10,
+            "web_calls_per_hour": 30,
+            "reports_per_hour": 10,
+        }
