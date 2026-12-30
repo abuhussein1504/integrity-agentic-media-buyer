@@ -16,6 +16,7 @@ WORKDIR /build
 
 COPY pyproject.toml uv.lock ./
 
+RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-build --no-install-project \
  && rm -f /opt/venv/.lock
 
