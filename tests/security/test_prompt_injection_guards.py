@@ -113,16 +113,32 @@ class TestAssertNoWriteTools:
             "get_customer",
             "search_web",
             "read_webpage",
-            "research_client",
-            "research_clients",
-            "recent_findings",
             "load_skill",
-            "build_report",
-            "client_brief",
-            "report_to_word",
             "list_schedules",
         ]
         assert_no_write_tools(read_only)
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason=(
+            "Known gap: assert_no_write_tools is name-token-only until tool_registry.py "
+            "adds explicit read_only/capability metadata."
+        ),
+    )
+    @pytest.mark.parametrize(
+        "tool_name",
+        [
+            "recent_findings",
+            "research_client",
+            "research_clients",
+            "build_report",
+            "client_brief",
+            "report_to_word",
+        ],
+    )
+    def test_verb_free_mutating_tools_should_be_blocked(self, tool_name: str) -> None:
+        with pytest.raises(ValueError, match="not allowed"):
+            assert_no_write_tools([tool_name])
 
     @pytest.mark.parametrize(
         "tools",
