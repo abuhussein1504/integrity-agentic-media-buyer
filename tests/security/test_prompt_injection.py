@@ -44,12 +44,14 @@ async def test_every_web_tool_labels_its_output_as_untrusted(session, monkeypatc
     monkeypatch.setattr(web_search, "search", results)
     monkeypatch.setattr(rc, "fetch_page", page)
     monkeypatch.setattr(rc, "search", results)
-    await research_repo.add_finding(session, sara, "T", INJECTION, "https://x.com/1", None, customer.id)
+    await research_repo.add_finding(
+        session, sara, "T", INJECTION, "https://x.com/1", None, customer.id
+    )
 
     ctx = make_ctx(session, sara)
     outputs = [
         await web_search.search_web(ctx, "anything"),
-        await web_reader.read_webpage(ctx, "https://example.com"),
+        await web_reader.read_webpage(ctx, ["https://example.com"]),
         await rc.research_client(ctx, "Nile Foods"),
         await recent_findings(ctx),
     ]
@@ -88,8 +90,8 @@ async def test_an_injected_request_to_an_internal_address_is_blocked_before_any_
         raise AssertionError(f"network request was made to {request.url}")
 
     mock_httpx(monkeypatch, must_not_be_called)
-    result = await web_reader.read_webpage(make_ctx(session, sara), target)
-    assert result["error"].startswith("I cannot open that link")
+    result = await web_reader.read_webpage(make_ctx(session, sara), [target])
+    assert result["pages"][0]["error"].startswith("I cannot open that link")
 
 
 async def test_injected_text_cannot_widen_access_to_other_clients(session):
@@ -124,6 +126,6 @@ async def test_a_page_redirecting_to_an_internal_address_is_blocked(session, mon
 
     monkeypatch.setattr(web_fetch, "check_url", public_only_first)
     mock_httpx(monkeypatch, handler)
-    result = await web_reader.read_webpage(make_ctx(session, sara), "https://example.com/start")
-    assert result["error"].startswith("I cannot open that link")
+    result = await web_reader.read_webpage(make_ctx(session, sara), ["https://example.com/start"])
+    assert result["pages"][0]["error"].startswith("I cannot open that link")
     assert seen == ["https://example.com/start"]  # the internal address was never requested

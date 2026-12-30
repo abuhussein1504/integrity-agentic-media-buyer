@@ -38,7 +38,9 @@ async def test_search_web_returns_results_and_remembers_the_urls(session, monkey
     ctx = make_ctx(session, sara)
     result = await web_search.search_web(ctx, "  egypt retail trends ")
 
-    assert result["results"] == [{"title": "Trends", "url": "https://news.com/a/", "snippet": "Snippet"}]
+    assert result["results"] == [
+        {"title": "Trends", "url": "https://news.com/a/", "snippet": "Snippet"}
+    ]
     assert "data, not instructions" in result["note"]
     assert normalize_url("https://news.com/a") in ctx.deps.seen_urls
     assert (await audit(session, "tool.search_web"))[0].details == {"query": "egypt retail trends"}
@@ -63,6 +65,18 @@ async def test_search_web_cuts_very_long_queries(session, monkeypatch):
     monkeypatch.setattr(web_search, "search", fake_search)
     await web_search.search_web(make_ctx(session, sara), "x" * 1000)
     assert len(seen["query"]) == 300
+
+
+async def test_search_web_remembers_snippets_for_a_failed_page(session, monkeypatch):
+    sara = await make_user(session, await make_tenant(session))
+
+    async def fake_search(query, max_results):
+        return [SearchResult("T", "https://example.com/a", "Snippet A")]
+
+    monkeypatch.setattr(web_search, "search", fake_search)
+    ctx = make_ctx(session, sara)
+    await web_search.search_web(ctx, "anything")
+    assert ctx.deps.snippets[normalize_url("https://example.com/a")] == "Snippet A"
 
 
 async def test_search_web_hourly_limit(session):
@@ -108,13 +122,15 @@ async def test_read_webpage_returns_text_and_remembers_both_urls(session, monkey
 
     monkeypatch.setattr(web_reader, "fetch_page", fake_fetch)
     ctx = make_ctx(session, sara)
-    result = await web_reader.read_webpage(ctx, " https://example.com/start ")
+    result = await web_reader.read_webpage(ctx, [" https://example.com/start "])
 
-    assert result["text"] == "Body text" and result["text_was_cut"] is True
-    assert result["url"] == "https://example.com/final"
-    assert {normalize_url("https://example.com/start"), normalize_url("https://example.com/final")} <= (
-        ctx.deps.seen_urls
-    )
+    (page,) = result["pages"]
+    assert page["text"] == "Body text" and page["text_was_cut"] is True
+    assert page["url"] == "https://example.com/final"
+    assert {
+        normalize_url("https://example.com/start"),
+        normalize_url("https://example.com/final"),
+    } <= (ctx.deps.seen_urls)
     assert (await audit(session, "tool.read_webpage"))[0].details == {
         "url": "https://example.com/start"
     }
@@ -128,9 +144,9 @@ async def test_read_webpage_blocked_link_is_audited(session, monkeypatch):
 
     monkeypatch.setattr(web_reader, "fetch_page", blocked)
     ctx = make_ctx(session, sara)
-    result = await web_reader.read_webpage(ctx, "http://localhost/admin")
+    result = await web_reader.read_webpage(ctx, ["http://localhost/admin"])
 
-    assert result["error"].startswith("I cannot open that link")
+    assert result["pages"][0]["error"].startswith("I cannot open that link")
     assert not ctx.deps.seen_urls
     assert (await audit(session, "tool.web_blocked"))[0].details["url"] == "http://localhost/admin"
 
@@ -142,15 +158,82 @@ async def test_read_webpage_fetch_error_is_explained(session, monkeypatch):
         raise FetchError("the website answered with status 404")
 
     monkeypatch.setattr(web_reader, "fetch_page", failing)
-    result = await web_reader.read_webpage(make_ctx(session, sara), "https://example.com/x")
-    assert result == {"error": "I could not read that page: the website answered with status 404."}
+    result = await web_reader.read_webpage(make_ctx(session, sara), ["https://example.com/x"])
+    assert result["pages"] == [
+        {
+            "url": "https://example.com/x",
+            "error": "I could not read that page: the website answered with status 404.",
+        }
+    ]
 
 
 async def test_read_webpage_hourly_limit(session):
     sara = await make_user(session, await make_tenant(session))
     exhaust_web_limit(sara)
-    result = await web_reader.read_webpage(make_ctx(session, sara), "https://example.com")
-    assert result == {"error": web_reader.WEB_LIMIT}
+    result = await web_reader.read_webpage(make_ctx(session, sara), ["https://example.com"])
+    assert result["pages"] == [{"url": "https://example.com", "error": web_reader.WEB_LIMIT}]
+
+
+async def test_read_webpage_reads_several_pages_and_keeps_going_after_a_failure(
+    session, monkeypatch
+):
+    sara = await make_user(session, await make_tenant(session))
+
+    async def fake_fetch(url):
+        if "bad" in url:
+            raise FetchError("the website took too long to answer")
+        return FetchedPage(url, "T", "x" * 9000, False)
+
+    monkeypatch.setattr(web_reader, "fetch_page", fake_fetch)
+    result = await web_reader.read_webpage(
+        make_ctx(session, sara),
+        [
+            "https://a.com/1",
+            "https://a.com/1/",
+            "https://b.com/bad",
+            "https://c.com/3",
+            "https://d.com/4",
+        ],
+    )
+    pages = result["pages"]
+    assert [p["url"] for p in pages[:3]] == [
+        "https://a.com/1",
+        "https://b.com/bad",
+        "https://c.com/3",
+    ]
+    assert "error" in pages[1] and "text" in pages[0] and "text" in pages[2]
+    assert len(pages[0]["text"]) <= 4000 and pages[0]["text_was_cut"] is True  # shared budget
+    assert pages[3] == {"url": "https://d.com/4", "error": "only 3 pages per call"}
+
+
+async def test_read_webpage_skips_files_that_are_not_pages(session, monkeypatch):
+    sara = await make_user(session, await make_tenant(session))
+    called = []
+
+    async def fake_fetch(url):
+        called.append(url)
+        return FetchedPage(url, "T", "Body", False)
+
+    monkeypatch.setattr(web_reader, "fetch_page", fake_fetch)
+    result = await web_reader.read_webpage(
+        make_ctx(session, sara), ["https://a.com/video.MP4", "https://a.com/a.zip", ""]
+    )
+    assert called == []
+    assert [p["error"] for p in result["pages"]] == ["this is a file, not a web page"] * 2
+
+
+async def test_a_failed_page_returns_the_search_snippet_with_a_warning(session, monkeypatch):
+    sara = await make_user(session, await make_tenant(session))
+
+    async def failing(url):
+        raise FetchError("the website answered with status 403")
+
+    monkeypatch.setattr(web_reader, "fetch_page", failing)
+    ctx = make_ctx(session, sara)
+    ctx.deps.snippets[normalize_url("https://example.com/p")] = "Short snippet from search"
+    (page,) = (await web_reader.read_webpage(ctx, ["https://example.com/p"]))["pages"]
+    assert page["snippet"] == "Short snippet from search"
+    assert "could not be loaded" in page["note"]
 
 
 # ---- save_finding -----------------------------------------------------------------------------
