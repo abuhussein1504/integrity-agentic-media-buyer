@@ -7,7 +7,7 @@ from app.db.models.report import SavedReport
 from app.db.models.research import ClientProfile, FindingDelivery, ResearchFinding
 from app.db.models.schedule import JobRun, Schedule
 from app.db.models.tenant import Tenant
-from app.db.models.user import Invite, User, UserIdentity
+from app.db.models.user import ApiToken, Invite, User, UserIdentity
 
 __all__ = [
     "AuditLog",
@@ -27,6 +27,7 @@ __all__ = [
     "JobRun",
     "Schedule",
     "Tenant",
+    "ApiToken",
     "Invite",
     "User",
     "UserIdentity",
