@@ -1,0 +1,53 @@
+  .PHONY: help install lint format-check typecheck test security security-secrets security-deps security-config docker-build docker-scan check
+
+IMAGE ?= integrity-agentic-media-buyer:local
+
+help:
+	@echo "Available commands:"
+	@echo "  make install          Install project and development dependencies"
+	@echo "  make lint             Run Ruff lint checks"
+	@echo "  make format-check     Check code formatting"
+	@echo "  make typecheck        Run MyPy"
+	@echo "  make test             Run pytest"
+	@echo "  make security         Run all local security scans"
+	@echo "  make security-secrets Run secret scanning only"
+	@echo "  make security-deps    Run dependency audit only"
+	@echo "  make security-config  Run configuration scanning only"
+	@echo "  make docker-build     Build the Docker image"
+	@echo "  make docker-scan      Scan the Docker image"
+	@echo "  make check            Run quality, tests, and security checks"
+
+install:
+  uv sync --frozen --group dev
+
+lint:
+	uv run --frozen ruff check .
+
+format-check:
+	uv run --frozen ruff format --check .
+
+typecheck:
+	uv run --frozen mypy app
+
+test:
+	uv run --frozen pytest -v
+
+security:
+	./scripts/security_scan.sh all
+
+security-secrets:
+	./scripts/security_scan.sh secrets
+
+security-deps:
+	./scripts/security_scan.sh deps
+
+security-config:
+	./scripts/security_scan.sh config
+
+docker-build:
+	docker build --pull --tag $(IMAGE) .
+
+docker-scan:
+	./scripts/docker_scan.sh $(IMAGE)
+
+check: lint format-check typecheck test security
