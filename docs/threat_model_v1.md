@@ -93,6 +93,30 @@ Missing or editable logs make it hard to trace who approved or changed what, and
 | T-12 | Backup/staging/rollback | Future WP/MCP gateway | To add before live writes | Planned |
 | T-13 | Audit logs and dependencies | `app/security/audit.py`, CI / deps | Audit review and dependency scan | Planned |
 
+## Verified security posture (`B-security`)
+- **Unit coverage:** `app/security/audit.py`, `app/security/guards.py`, `app/security/rate_limit.py`, and `app/security/redaction.py` are at **100%**; `app/security/url_safety.py` is at **97%**.
+- **Live refusal verified:** Inactive/unregistered users rejected before agent execution, cross-tenant/unassigned clients filtered via `_allowed_customers`, and read-only role filtering via `tools_for_role` (`tests/security/test_live_access_refusal.py`).
+
+### Open findings
+- **High:** `app/security/access.py` is still a stub (no centralized runtime `can_use_tool` / `can_access_client`).
+- **High:** `assert_no_write_tools` has zero live callers and `app/agent/tool_registry.py` lacks explicit `read_only` / capability metadata (6 verb-free mutating tools pass name checks).
+- **Medium:** `app/db/repositories/audit.py:log_action` persists `details` without `redact_data`.
+- **Medium:** `sanitize_untrusted_text`, `detect_prompt_injection`, and `wrap_untrusted_content` have zero live callers on web outputs.
+- **Medium:** Raw LLM output snippets are logged in `app/memory/preferences.py:99` and `app/agent/runner.py:116` (protected only when `setup_logging()` ran).
+- **Medium:** `app/db/repositories/schedules.py` (`active_schedules`, `deactivate_schedule`) are intentionally unscoped by `tenant_id` for system jobs — must stay unreachable by user-facing tools.
+- **Low:** Raw `telegram_id` / `user.id` logged on exception paths (`app/bot/handlers/onboarding.py:69`, `app/agent/runner.py:136`), and `log_audit_event` has zero live callers.
+
+## AIO attack surface & 8 mandatory code-enforced safety rules
+Covers WordPress REST/MCP writes, Gate A/Gate B approvals, crawler SSRF & indirect prompt injection, Secrets Vault, and per-client automation:
+1. **No write without dual approval:** Enforce Gate A (internal) and Gate B (client) bound to exact `plan_version` and `before_hash`.
+2. **Crawler isolation:** Treat crawled/external text as untrusted data (SSRF + redirect checks, sanitization, zero write tools for Learn/Audit readers).
+3. **Least-privilege tool & WordPress/MCP scoping:** Separate read-only and write capabilities explicitly; never grant broad admin credentials.
+4. **Secrets Vault only:** Keep API keys, tokens, and WP app passwords out of prompts, code, and logs (redact before logging/auditing).
+5. **Per-tenant / per-client isolation:** Scope every DB query, memory entry, file, and external call to `tenant_id` and authorized `client_id`.
+6. **Backup, stage, and rollback:** Require snapshot/backup and staging verification with a tested rollback path before live writes.
+7. **Idempotency & bounded execution:** Use idempotency keys to prevent duplicate writes; process small batches with rate limits and a hard stop button.
+8. **Full append-only audit logging:** Record actor, approvals, target, `plan_version`, `before_hash`, model, cost, outcome, and errors (redacted).
+
 ## Before shipping
 - Security tests under `tests/security/` pass before merging to `main`.
 - Audit-only phase: confirm no write tools are registered during Learn/Audit (T-01, T-02).
