@@ -1,0 +1,25 @@
+
+#!/bin/sh
+# Container health check: verify the application can reach PostgreSQL.
+# The application process itself is monitored by the container runtime.
+
+set -eu
+
+python - <<'PY'
+import asyncio
+
+from sqlalchemy import text
+
+from app.db.session import engine
+
+
+async def main() -> None:
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    finally:
+        await engine.dispose()
+
+
+asyncio.run(main())
+PY
