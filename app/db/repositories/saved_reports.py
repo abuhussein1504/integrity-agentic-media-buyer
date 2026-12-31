@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, select
@@ -62,3 +63,28 @@ async def latest_report(
         if not wanted or wanted in [str(n).lower() for n in record.client_names]:
             return record
     return None
+
+
+async def list_reports(
+    session: AsyncSession, user: CurrentUser, kind: str | None = None, limit: int = 20
+) -> list[SavedReport]:
+    stmt = (
+        select(SavedReport)
+        .where(SavedReport.user_id == user.id, SavedReport.tenant_id == user.tenant_id)
+        .order_by(SavedReport.created_at.desc(), SavedReport.id)
+        .limit(limit)
+    )
+    if kind is not None:
+        stmt = stmt.where(SavedReport.kind == kind)
+    return list((await session.execute(stmt)).scalars())
+
+
+async def get_report(
+    session: AsyncSession, user: CurrentUser, report_id: uuid.UUID
+) -> SavedReport | None:
+    stmt = select(SavedReport).where(
+        SavedReport.id == report_id,
+        SavedReport.user_id == user.id,
+        SavedReport.tenant_id == user.tenant_id,
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()

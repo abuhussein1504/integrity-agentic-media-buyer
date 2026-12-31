@@ -97,14 +97,17 @@ class TestRedactingFilter:
         )
 
         record = handler.records[0]
-        assert record.client_id == "client_42"
-        assert record.action == "tool.read_webpage"
-        assert record.outcome == "ok"
-        assert record.prompt_tokens == 120
-        assert record.api_key == REDACTED
-        assert "bob@example.com" not in record.note
-        assert "555-123-4567" not in record.note
-        assert REDACTED in record.note
+        extras = record.__dict__
+        assert extras["client_id"] == "client_42"
+        assert extras["action"] == "tool.read_webpage"
+        assert extras["outcome"] == "ok"
+        assert extras["prompt_tokens"] == 120
+        assert extras["api_key"] == REDACTED
+        note = extras["note"]
+        assert isinstance(note, str)
+        assert "bob@example.com" not in note
+        assert "555-123-4567" not in note
+        assert REDACTED in note
 
     def test_malformed_format_args_are_redacted_without_crashing(self) -> None:
         logger, handler = _make_logger("test.redacting.badfmt")

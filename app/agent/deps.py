@@ -24,6 +24,7 @@ class AgentDeps:
     role: RoleConfig
     memories: dict[str, str] = field(default_factory=dict)
     seen_urls: set[str] = field(default_factory=set)
+    snippets: dict[str, str] = field(default_factory=dict)
     research_customer_id: uuid.UUID | None = None
     outbox: list[OutgoingFile] = field(default_factory=list)
     allow_files: bool = True

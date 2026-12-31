@@ -259,3 +259,20 @@ async def active_research(session: AsyncSession, user: CurrentUser) -> Schedule 
         Schedule.is_active.is_(True),
     )
     return (await session.execute(stmt)).scalars().first()
+
+
+async def recent_runs(
+    session: AsyncSession, user: CurrentUser, limit: int = 20
+) -> list[tuple[JobRun, Schedule]]:
+    stmt = (
+        select(JobRun, Schedule)
+        .join(Schedule, Schedule.id == JobRun.schedule_id)
+        .where(
+            Schedule.user_id == user.id,
+            Schedule.tenant_id == user.tenant_id,
+            JobRun.period_key.not_like("%" + PREP_SUFFIX),
+        )
+        .order_by(JobRun.created_at.desc())
+        .limit(limit)
+    )
+    return [(run, schedule) for run, schedule in (await session.execute(stmt)).all()]

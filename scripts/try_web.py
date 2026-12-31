@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 
+from app.integrations.crawler import close_crawler
 from app.integrations.search_provider import search
 from app.integrations.web_fetch import FetchError, fetch_page
 from app.security.url_safety import UnsafeUrl
@@ -13,10 +14,13 @@ async def main(args: argparse.Namespace) -> None:
     else:
         try:
             page = await fetch_page(args.value)
-            print(f"Title: {page.title}\nURL: {page.url}\nCut: {page.truncated}\n")
+            print(
+                f"Title: {page.title}\nURL: {page.url}\nRead with: {page.engine}\nCut: {page.truncated}\n"
+            )
             print(page.text[:800])
         except (UnsafeUrl, FetchError) as exc:
             print(f"BLOCKED OR FAILED: {exc}")
+    await close_crawler()
 
 
 parser = argparse.ArgumentParser()

@@ -1,5 +1,6 @@
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import File
@@ -31,3 +32,33 @@ async def add_file(
     session.add(record)
     await session.flush()
     return record
+
+
+async def list_files(session: AsyncSession, user: CurrentUser, limit: int = 20) -> list[File]:
+    stmt = (
+        select(File)
+        .where(File.owner_user_id == user.id, File.tenant_id == user.tenant_id)
+        .order_by(File.created_at.desc())
+        .limit(limit)
+    )
+    return list((await session.execute(stmt)).scalars())
+
+
+async def get_file(session: AsyncSession, user: CurrentUser, file_id: uuid.UUID) -> File | None:
+    stmt = select(File).where(
+        File.id == file_id, File.owner_user_id == user.id, File.tenant_id == user.tenant_id
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def files_by_path(
+    session: AsyncSession, user: CurrentUser, paths: list[str]
+) -> dict[str, File]:
+    if not paths:
+        return {}
+    stmt = select(File).where(
+        File.owner_user_id == user.id,
+        File.tenant_id == user.tenant_id,
+        File.storage_path.in_(paths),
+    )
+    return {f.storage_path: f for f in (await session.execute(stmt)).scalars()}

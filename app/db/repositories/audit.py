@@ -1,5 +1,6 @@
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuditLog, UsageLog
@@ -42,3 +43,13 @@ async def log_usage(
             output_tokens=output_tokens,
         )
     )
+
+
+async def recent_actions(session: AsyncSession, user: CurrentUser, limit: int = 50) -> list[AuditLog]:
+    stmt = (
+        select(AuditLog)
+        .where(AuditLog.user_id == user.id, AuditLog.tenant_id == user.tenant_id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(limit)
+    )
+    return list((await session.execute(stmt)).scalars())

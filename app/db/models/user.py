@@ -29,6 +29,19 @@ class UserIdentity(IdMixin, TimestampMixin, Base):
     external_id: Mapped[str] = mapped_column(String(100))  # Telegram user id
 
 
+class ApiToken(IdMixin, TimestampMixin, Base):
+    """A login token for the web API. Only the hash is stored; the token itself is shown once."""
+
+    __tablename__ = "api_tokens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))  # for example "laravel panel"
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Invite(IdMixin, TimestampMixin, Base):
     __tablename__ = "invites"
     __table_args__ = (CheckConstraint(ROLE_CHECK, name="ck_invites_role"),)

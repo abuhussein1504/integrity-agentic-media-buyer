@@ -20,6 +20,7 @@ os.environ["TELEGRAM_BOT_TOKEN"] = "123456:TEST-TOKEN"
 os.environ["MODEL_NAME"] = "test-model"
 os.environ["MODEL_API_KEY"] = "test-model-key"
 os.environ["SEARCH_API_KEY"] = "test-search-key"
+os.environ["CRAWL_ENABLED"] = "false"  # tests never start a browser
 os.environ["STORAGE_DIR"] = tempfile.mkdtemp(prefix="integrity-test-files-")  # never output/
 
 import app.db.models  # noqa: F401  (registers all tables)

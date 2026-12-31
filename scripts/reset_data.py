@@ -7,7 +7,7 @@ from app.config import get_settings
 from app.db.session import engine
 
 ALL_TABLES = [
-    "tenants", "users", "user_identities", "invites", "customers", "customer_access",
+    "tenants", "users", "user_identities", "api_tokens", "invites", "customers", "customer_access",
     "contacts", "interactions", "research_findings", "finding_deliveries", "client_profiles", "saved_reports", "files",
     "conversations", "messages", "user_memories", "schedules", "job_runs",
     "audit_log", "usage_log",

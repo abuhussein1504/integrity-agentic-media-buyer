@@ -9,5 +9,13 @@ fetch_timeout_seconds: 10
 fetch_max_bytes: 2000000
 max_redirects: 3
 web_page_max_chars: 6000
+
+# Crawl4AI
+crawl_timeout_seconds: 20
+crawl_concurrency: 3
+crawl_max_urls: 3
+crawl_multi_page_max_chars: 4000
+crawl_min_text_chars: 200
+
 finding_summary_max_chars: 2000
 reports_per_hour: 10

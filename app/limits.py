@@ -19,6 +19,11 @@ class Limits(BaseModel):
     fetch_max_bytes: int = 2_000_000
     max_redirects: int = 3
     web_page_max_chars: int = 6000
+    crawl_timeout_seconds: int = 20
+    crawl_concurrency: int = 3
+    crawl_max_urls: int = 3
+    crawl_multi_page_max_chars: int = 4000
+    crawl_min_text_chars: int = 200
     finding_summary_max_chars: int = 2000
     reports_per_hour: int = 10
 

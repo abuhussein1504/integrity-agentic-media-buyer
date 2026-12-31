@@ -1,5 +1,7 @@
 """Fixes found in the first real Telegram test (2026-12-23)."""
 
+from dataclasses import dataclass
+
 from sqlalchemy import select
 
 from app.agent import core, runner
@@ -25,10 +27,13 @@ from tests.integration.test_scheduled_report import (
 # ---- a client narrows a report only when the user names it in THIS message ------------------
 
 
-def deps_saying(text):
-    from types import SimpleNamespace
+@dataclass(frozen=True)
+class _FakeDeps:
+    user_text: str
 
-    return SimpleNamespace(user_text=text)
+
+def deps_saying(text: str) -> _FakeDeps:
+    return _FakeDeps(user_text=text)
 
 
 def test_client_named_looks_at_the_current_message_only():
@@ -238,7 +243,9 @@ def test_markdown_links_are_removed_from_the_about_text():
         "title": "Python.org",
         "_excerpt": "Welcome to [Python.org](https://python.org/). Get started.",
     }
-    assert "](" not in (_about([source]) or "") and "Welcome to Python.org" in _about([source])
+    about = _about([source])
+    assert about is not None
+    assert "](" not in about and "Welcome to Python.org" in about
 
 
 # ---- round 3: client names known, exact confirmation, research that resumes ----------------
